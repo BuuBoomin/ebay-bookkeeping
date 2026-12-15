@@ -14,7 +14,9 @@ export default function PrivacyPage() {
         The records you enter (purchases, stock, sales, expenses and receipt photos) and, if you
         connect eBay, figures from your eBay orders: order and item numbers, item titles, sale dates
         and amounts (price, postage, eBay fees and refunds), and the cost of postage labels bought on
-        eBay for those orders. It does not keep buyers&rsquo; names,
+        eBay for those orders; and a copy of your active eBay listings (item numbers, titles, prices,
+        quantities, watcher and bid counts, and links to their photos), which is removed as listings
+        end and when you disconnect eBay. It does not keep buyers&rsquo; names,
         usernames, addresses, email addresses or phone numbers.
       </p>
 
@@ -26,8 +28,9 @@ export default function PrivacyPage() {
 
       <h2 className="mt-6 font-semibold">eBay access</h2>
       <p className="mt-1">
-        Connecting eBay gives this site read-only access to your orders and your eBay username. It
-        can&rsquo;t list, change or cancel anything. The sign-in eBay gives the site is stored
+        Connecting eBay lets this site read your orders, your listings, the payments for postage
+        labels you buy on eBay, and your eBay username. It only reads: it can&rsquo;t list, change or
+        cancel anything. The sign-in eBay gives the site is stored
         encrypted. You can disconnect in Settings at any time, or remove the site&rsquo;s access in
         your eBay account settings.
       </p>

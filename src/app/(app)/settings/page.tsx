@@ -9,7 +9,7 @@ import { EbaySync } from "@/components/ebay-sync";
 import { LoadingForm, PageHeader } from "@/components/ui";
 import { disconnectEbay } from "@/lib/ebay/actions";
 import { backgroundReport } from "@/lib/ebay/background-status";
-import { hasPostageAccess, readEbaySettings } from "@/lib/ebay/config";
+import { hasListingsAccess, hasPostageAccess, readEbaySettings } from "@/lib/ebay/config";
 import { CONNECT_RESULTS, isConnectResult } from "@/lib/ebay/connect-results";
 import { allPeriods } from "@/lib/periods";
 import { getContext, type PageContext } from "@/lib/session";
@@ -213,9 +213,10 @@ async function EbaySection({
       <>
         {noticeBox}
         <p className="mb-3 text-sm text-muted">
-          Sign in to eBay and agree to let this site read your orders, and the payments for postage
-          labels you buy on eBay. It only reads: it can&rsquo;t change anything on eBay. Your sales
-          from the start of last tax year come in first, then new ones whenever you open the site.
+          Sign in to eBay and agree to let this site read your orders, your listings, and the
+          payments for postage labels you buy on eBay. It only reads: it can&rsquo;t change anything
+          on eBay. Your sales from the start of last tax year come in first, then new ones whenever
+          you open the site.
         </p>
         {settings.problems.map((problem) => (
           <p key={problem} className="mb-3 text-sm text-negative">
@@ -267,13 +268,30 @@ async function EbaySection({
           Change the currency under Preferences so the amounts read right.
         </p>
       ) : null}
-      {!hasPostageAccess(conn.scopes) ? (
+      {!hasPostageAccess(conn.scopes) || !hasListingsAccess(conn.scopes) ? (
         <div className="mb-3 rounded-xl border border-line bg-surface-2 px-3 py-3 text-sm">
-          <p className="font-medium">New: postage costs from eBay</p>
+          <p className="font-medium">
+            New:{" "}
+            {!hasPostageAccess(conn.scopes)
+              ? "postage costs and your listings from eBay"
+              : "your eBay listings"}
+          </p>
           <p className="mt-1 text-muted">
-            The site can fill in <strong className="text-fg">Postage paid</strong> on each sale
-            you bought a postage label for on eBay. Tap the button and agree on eBay&rsquo;s page:
-            it asks to see your payments too, which the site only reads.
+            {!hasPostageAccess(conn.scopes) ? (
+              <>
+                The site can fill in <strong className="text-fg">Postage paid</strong> on each sale
+                you bought a postage label for on eBay, and show what you have for sale under{" "}
+                <strong className="text-fg">Listings</strong>.
+              </>
+            ) : (
+              <>
+                The <strong className="text-fg">Listings</strong> tab shows what you have for sale
+                on eBay, with prices and watchers.
+              </>
+            )}{" "}
+            Tap the button and agree on eBay&rsquo;s page: it asks to see{" "}
+            {!hasPostageAccess(conn.scopes) ? "your payments and listings" : "your listings"} too,
+            which the site only reads.
           </p>
           <a href="/marketplace/connect" className="btn btn-primary mt-3">
             Reconnect eBay
@@ -290,7 +308,8 @@ async function EbaySection({
           : ""}
         {hasPostageAccess(conn.scopes)
           ? "New sales, refunds, eBay’s fees and the postage labels you buy on eBay"
-          : "New sales, refunds and eBay’s fees"}{" "}
+          : "New sales, refunds and eBay’s fees"}
+        {hasListingsAccess(conn.scopes) ? ", and your listings," : ""}{" "}
         come in whenever you open Overview or Sales
         {report.status.state === "on" ? ", and in the background" : ""}. Your own changes to a sale
         (title, stock item,

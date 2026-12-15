@@ -14,16 +14,28 @@ type Props = {
   lastError: string | null;
   /** Show the Sync now button (Settings). */
   showButton?: boolean;
+  /**
+   * When what this page shows was last brought in from eBay, if not the last
+   * check (the Listings tab). When that's a few minutes old, opening the page
+   * checks eBay again, even if another page checked a moment ago.
+   */
+  pageCheckedAt?: string | null;
+  /** What this page is waiting for on the first import. */
+  importingWhat?: string;
 };
 
 type Phase =
   | { kind: "idle" }
   | { kind: "checking"; imported: number }
-  | { kind: "done"; added: number; updated: number }
+  | { kind: "done"; added: number; updated: number; listings: number }
+  | { kind: "busy" }
   | { kind: "error"; message: string }
   | { kind: "reconnect"; message: string };
 
 const STALE_MS = 2 * 60_000;
+/** When another check is running, wait this long between tries, this many times. */
+const BUSY_WAIT_MS = 2_000;
+const BUSY_TRIES = 20;
 
 function ago(iso: string | null, now: number): string {
   if (!iso) return "never";
@@ -41,7 +53,15 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  * Checks eBay for new sales when the page opens (if it hasn't checked in the
  * last couple of minutes) and shows how it went.
  */
-export function EbaySync({ lastSyncedAt, importing, needsReconnect, lastError, showButton }: Props) {
+export function EbaySync({
+  lastSyncedAt,
+  importing,
+  needsReconnect,
+  lastError,
+  showButton,
+  pageCheckedAt,
+  importingWhat = "your eBay sales",
+}: Props) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>(
     needsReconnect
@@ -59,27 +79,38 @@ export function EbaySync({ lastSyncedAt, importing, needsReconnect, lastError, s
       let imported = 0;
       let added = 0;
       let updated = 0;
+      let listings = 0;
       setPhase({ kind: "checking", imported: 0 });
       try {
         // The first import comes in a chunk at a time.
+        let busyTries = 0;
         for (let round = 0; round < 30; round++) {
           const outcome = await syncEbayNow(force || round > 0);
+          // Another check is running (another tab, the background check, or
+          // the last page's): wait for it rather than say it's up to date.
+          if (outcome.status === "busy" && busyTries < BUSY_TRIES) {
+            busyTries++;
+            round--;
+            await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS));
+            continue;
+          }
           if (outcome.status === "ok") {
             added += outcome.added;
             updated += outcome.updated;
+            listings += outcome.listingsChanged;
             imported += outcome.added;
             setSynced(outcome.lastSyncedAt);
-            if (outcome.added || outcome.updated) router.refresh();
+            if (outcome.added || outcome.updated || outcome.listingsChanged) router.refresh();
             if (outcome.more) {
               setPhase({ kind: "checking", imported });
               continue;
             }
-            setPhase({ kind: "done", added, updated });
+            setPhase({ kind: "done", added, updated, listings });
           } else if (outcome.status === "fresh") {
             setSynced(outcome.lastSyncedAt);
-            setPhase({ kind: "done", added, updated });
+            setPhase({ kind: "done", added, updated, listings });
           } else if (outcome.status === "busy") {
-            setPhase({ kind: "done", added, updated });
+            setPhase({ kind: "busy" });
           } else if (outcome.status === "reconnect") {
             setPhase({ kind: "reconnect", message: outcome.message });
           } else if (outcome.status === "error") {
@@ -102,8 +133,9 @@ export function EbaySync({ lastSyncedAt, importing, needsReconnect, lastError, s
   useEffect(() => {
     const first = setTimeout(() => {
       setNow(Date.now());
-      const stale = !lastSyncedAt || Date.now() - new Date(lastSyncedAt).getTime() > STALE_MS;
-      if (!needsReconnect && (importing || stale)) void run(false);
+      const checked = pageCheckedAt === undefined ? lastSyncedAt : pageCheckedAt;
+      const stale = !checked || Date.now() - new Date(checked).getTime() > STALE_MS;
+      if (!needsReconnect && (importing || stale)) void run(pageCheckedAt !== undefined);
     }, 0);
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => {
@@ -121,8 +153,8 @@ export function EbaySync({ lastSyncedAt, importing, needsReconnect, lastError, s
         <>
           <LoaderCircle size={14} className="animate-spin" aria-hidden />
           {importing || phase.imported
-            ? `Bringing in your eBay sales…${phase.imported ? ` ${phase.imported} so far` : ""}`
-            : "Checking eBay for new sales…"}
+            ? `Bringing in ${importingWhat}…${phase.imported ? ` ${plural(phase.imported, "sale")} so far` : ""}`
+            : "Checking eBay…"}
         </>
       );
       break;
@@ -132,7 +164,12 @@ export function EbaySync({ lastSyncedAt, importing, needsReconnect, lastError, s
           ? `${plural(phase.added, "new eBay sale")} added${phase.updated ? `, ${plural(phase.updated, "sale")} updated` : ""}.`
           : phase.updated > 0
             ? `${plural(phase.updated, "eBay sale")} updated.`
-            : `eBay is up to date · checked ${now ? ago(synced, now) : ""}`;
+            : phase.listings > 0
+              ? "Listings updated from eBay."
+              : `eBay is up to date · checked ${now ? ago(synced, now) : ""}`;
+      break;
+    case "busy":
+      text = "eBay is still being checked. Try again in a moment.";
       break;
     case "error":
       text = (

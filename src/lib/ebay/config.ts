@@ -22,12 +22,25 @@ export const ORIGINAL_SCOPES = [
   "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly",
 ];
 
+/** The app-level permission, also used to make the site's signing key. */
+export const APP_SCOPE = "https://api.ebay.com/oauth/api_scope";
+
+/** Read-only access to the seller's listings. */
+export const INVENTORY_READ_SCOPE = "https://api.ebay.com/oauth/api_scope/sell.inventory.readonly";
+
 /**
- * Read-only access to orders and the seller's eBay username, plus eBay's
- * money records for postage label charges. (eBay has no read-only version of
- * that last one; the site only ever reads.)
+ * Listings come from eBay's Trading API, which takes a user sign-in made with
+ * eBay's basic permission; read-only inventory covers any listing check that
+ * asks for a sell permission.
  */
-export const EBAY_SCOPES = [...ORIGINAL_SCOPES, FINANCES_SCOPE];
+export const LISTINGS_SCOPES = [APP_SCOPE, INVENTORY_READ_SCOPE];
+
+/**
+ * Read-only access to orders and the seller's eBay username, eBay's money
+ * records for postage label charges (eBay has no read-only version of that
+ * one; the site only ever reads), and the seller's listings.
+ */
+export const EBAY_SCOPES = [...ORIGINAL_SCOPES, FINANCES_SCOPE, ...LISTINGS_SCOPES];
 
 /** The permissions a saved connection was given. */
 export function grantedScopes(saved: string | null | undefined): string[] {
@@ -40,8 +53,10 @@ export function hasPostageAccess(scopes: string | null | undefined): boolean {
   return grantedScopes(scopes).includes(FINANCES_SCOPE);
 }
 
-/** The app-level permission used to make the site's signing key. */
-export const APP_SCOPE = "https://api.ebay.com/oauth/api_scope";
+/** Whether the seller has let the site read their listings. */
+export function hasListingsAccess(scopes: string | null | undefined): boolean {
+  return grantedScopes(scopes).includes(INVENTORY_READ_SCOPE);
+}
 
 const HOSTS: Record<EbayEnvironment, EbayConfig["hosts"]> = {
   production: {

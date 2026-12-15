@@ -10,8 +10,15 @@ import {
   isPermissionError,
   isSignatureError,
 } from "./api";
-import { ebayConfig, type EbayConfig, grantedScopes, hasPostageAccess } from "./config";
+import {
+  ebayConfig,
+  type EbayConfig,
+  grantedScopes,
+  hasListingsAccess,
+  hasPostageAccess,
+} from "./config";
 import { decryptToken, encryptToken } from "./crypto";
+import { getActiveListingsPage } from "./listings";
 import { applicationToken, EbayAuthError, refreshAccessToken } from "./oauth";
 import { orderToSales, type ImportRow } from "./orders";
 import { type LabelRow, transactionToLabel } from "./postage";
@@ -35,6 +42,8 @@ export type SyncOutcome =
       status: "ok";
       added: number;
       updated: number;
+      /** Listings that are new, changed or ended. */
+      listingsChanged: number;
       /** The first import isn't finished yet: call again. */
       more: boolean;
       lastSyncedAt: string;
@@ -74,6 +83,10 @@ const MAX_HISTORY_MS = 729 * DAY;
 const OVERLAP_MS = 15 * MINUTE;
 /** Postage label records can show up a little after their date, so look back further. */
 const POSTAGE_OVERLAP_MS = 3 * DAY;
+/** Listings are copied again when the copy is older than this (or on Sync now). */
+const LISTINGS_FRESH_MS = 5 * MINUTE;
+/** A copy of listings that started longer ago than this starts again. */
+const LISTINGS_PASS_EXPIRES_MS = 60 * MINUTE;
 
 /**
  * Where the first import starts: the beginning of last tax year, so this
@@ -161,7 +174,19 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
       withToken((accessToken) => getOrdersPage(config, accessToken, filter, offset, fetchImpl));
     let added = 0;
     let updated = 0;
+    let listingsChanged = 0;
     let currency = conn.currency;
+    // eBay's money records and listings are kept per eBay site, so say which one.
+    const marketplaceId = async () => {
+      if (!conn.marketplace_id) {
+        const user = await withToken((t) => getEbayUser(config, t, fetchImpl)).catch(() => null);
+        if (user?.marketplaceId) {
+          conn.marketplace_id = user.marketplaceId;
+          await save({ marketplace_id: user.marketplaceId });
+        }
+      }
+      return conn.marketplace_id;
+    };
 
     // Returns false if it stopped early to keep the page quick.
     const importFilter = async (filter: string, canStopEarly: boolean): Promise<boolean> => {
@@ -232,7 +257,19 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
         more = true;
       } else {
         try {
-          const postage = await syncPostage({ conn, config, ctx, now, from, fetchImpl, withToken, save, outOfTime, asUser });
+          const postage = await syncPostage({
+            conn,
+            config,
+            ctx,
+            now,
+            from,
+            fetchImpl,
+            withToken,
+            save,
+            outOfTime,
+            asUser,
+            marketplaceId,
+          });
           updated += postage.updated;
           more = postage.more;
         } catch (err) {
@@ -240,6 +277,38 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
           // Orders still came in: note the problem for Settings and carry on.
           await save({ postage_error: describePostageError(err) });
         }
+      }
+    }
+
+    // What's for sale on eBay right now, for the Listings tab. (Skipped on a
+    // database set up before listings came in.)
+    const listingsDue =
+      "listings_synced_at" in conn &&
+      (options.force ||
+        conn.listings_next_page !== null ||
+        !conn.listings_synced_at ||
+        now.getTime() - new Date(conn.listings_synced_at).getTime() >= LISTINGS_FRESH_MS);
+    // At least one page is copied each time, even if sales and postage took
+    // all the time, so a big copy always gets somewhere.
+    if (syncedThrough && !more && hasListingsAccess(conn.scopes) && listingsDue) {
+      try {
+        const listings = await syncListings({
+          conn,
+          config,
+          ctx,
+          now,
+          fetchImpl,
+          withToken,
+          outOfTime,
+          asUser,
+          marketplaceId,
+        });
+        listingsChanged = listings.changed;
+        more = listings.more;
+      } catch (err) {
+        if (err instanceof EbayAuthError && err.code === "invalid_grant") throw err;
+        // Sales still came in: note the problem for the Listings tab and carry on.
+        await save({ listings_error: describeListingsError(err) });
       }
     }
 
@@ -251,7 +320,7 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
       currency,
       sync_started_at: null,
     });
-    return { status: "ok", added, updated, more, lastSyncedAt };
+    return { status: "ok", added, updated, listingsChanged, more, lastSyncedAt };
   } catch (err) {
     const reconnect = err instanceof EbayAuthError && err.code === "invalid_grant";
     const message = err instanceof Error ? err.message : "Something went wrong talking to eBay.";
@@ -292,6 +361,69 @@ function describePostageError(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong getting postage costs from eBay.";
 }
 
+function describeListingsError(err: unknown): string {
+  if (isPermissionError(err)) {
+    return "eBay hasn't let the site see your listings. Tap Reconnect eBay and agree to it.";
+  }
+  return err instanceof Error ? err.message : "Something went wrong getting your listings from eBay.";
+}
+
+/**
+ * Copies the seller's active listings from eBay, a page at a time. A copy
+ * that runs out of time carries on from the next page next time; once the
+ * last page is saved, listings that have ended or sold out are removed.
+ * Returns how many listings are new, changed or gone, and whether it
+ * stopped early.
+ */
+async function syncListings({
+  conn,
+  config,
+  ctx,
+  now,
+  fetchImpl,
+  withToken,
+  outOfTime,
+  asUser,
+  marketplaceId: getMarketplaceId,
+}: {
+  conn: Connection;
+  config: EbayConfig;
+  ctx: SyncContext;
+  now: Date;
+  fetchImpl: FetchLike;
+  withToken: <T>(call: (accessToken: string) => Promise<T>) => Promise<T>;
+  outOfTime: () => boolean;
+  asUser: { p_user?: string };
+  marketplaceId: () => Promise<string | null>;
+}): Promise<{ changed: number; more: boolean }> {
+  const marketplaceId = await getMarketplaceId();
+  const carryOn =
+    conn.listings_next_page !== null &&
+    conn.listings_pass_started_at !== null &&
+    now.getTime() - new Date(conn.listings_pass_started_at).getTime() < LISTINGS_PASS_EXPIRES_MS;
+  const passStarted = carryOn ? conn.listings_pass_started_at! : iso(now);
+  let page = carryOn ? conn.listings_next_page! : 1;
+  let changed = 0;
+
+  for (;;) {
+    const result = await withToken((t) =>
+      getActiveListingsPage(config, t, { page, marketplaceId }, fetchImpl),
+    );
+    const last = page >= result.totalPages;
+    const { data, error } = await ctx.supabase.rpc("ebay_save_listings", {
+      p_listings: result.listings,
+      p_pass_started: passStarted,
+      ...(last ? {} : { p_next_page: page + 1 }),
+      ...asUser,
+    });
+    if (error) throw new Error(explainDataError(error).title);
+    changed += (data?.[0]?.changed ?? 0) + (data?.[0]?.removed ?? 0);
+    if (last) return { changed, more: false };
+    page += 1;
+    if (outOfTime()) return { changed, more: true };
+  }
+}
+
 /**
  * Fetches postage label charges (and refunds for cancelled labels) since the
  * last check and sets "Postage paid" on the sales they're for. Returns how
@@ -308,8 +440,10 @@ async function syncPostage({
   save,
   outOfTime,
   asUser,
+  marketplaceId: getMarketplaceId,
 }: {
   asUser: { p_user?: string };
+  marketplaceId: () => Promise<string | null>;
   conn: Connection;
   config: EbayConfig;
   ctx: SyncContext;
@@ -321,13 +455,7 @@ async function syncPostage({
   save: Save;
   outOfTime: () => boolean;
 }): Promise<{ updated: number; more: boolean }> {
-  // eBay's money records are kept per eBay site, so say which one.
-  let marketplaceId = conn.marketplace_id;
-  if (!marketplaceId) {
-    const user = await withToken((t) => getEbayUser(config, t, fetchImpl)).catch(() => null);
-    marketplaceId = user?.marketplaceId ?? null;
-    if (marketplaceId) await save({ marketplace_id: marketplaceId });
-  }
+  const marketplaceId = await getMarketplaceId();
 
   const start = conn.postage_synced_through
     ? new Date(new Date(conn.postage_synced_through).getTime() - POSTAGE_OVERLAP_MS)

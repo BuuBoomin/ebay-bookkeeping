@@ -37,6 +37,10 @@ export type Database = {
           environment: string;
           last_error: string | null;
           last_synced_at: string | null;
+          listings_error: string | null;
+          listings_next_page: number | null;
+          listings_pass_started_at: string | null;
+          listings_synced_at: string | null;
           marketplace_id: string | null;
           needs_reconnect: boolean;
           postage_error: string | null;
@@ -68,6 +72,10 @@ export type Database = {
           environment?: string;
           last_error?: string | null;
           last_synced_at?: string | null;
+          listings_error?: string | null;
+          listings_next_page?: number | null;
+          listings_pass_started_at?: string | null;
+          listings_synced_at?: string | null;
           marketplace_id?: string | null;
           needs_reconnect?: boolean;
           postage_error?: string | null;
@@ -98,6 +106,10 @@ export type Database = {
           environment?: string;
           last_error?: string | null;
           last_synced_at?: string | null;
+          listings_error?: string | null;
+          listings_next_page?: number | null;
+          listings_pass_started_at?: string | null;
+          listings_synced_at?: string | null;
           marketplace_id?: string | null;
           needs_reconnect?: boolean;
           postage_error?: string | null;
@@ -116,6 +128,72 @@ export type Database = {
           user_id?: string;
         };
         Relationships: [];
+      };
+      ebay_listings: {
+        Row: {
+          bids: number | null;
+          currency: string | null;
+          ends_at: string | null;
+          image_url: string | null;
+          item_id: string;
+          listing_type: string | null;
+          price: number | null;
+          quantity_available: number | null;
+          quantity_sold: number | null;
+          seen_at: string;
+          sku: string | null;
+          started_at: string | null;
+          title: string;
+          url: string | null;
+          user_id: string;
+          watchers: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          bids?: number | null;
+          currency?: string | null;
+          ends_at?: string | null;
+          image_url?: string | null;
+          item_id: string;
+          listing_type?: string | null;
+          price?: number | null;
+          quantity_available?: number | null;
+          quantity_sold?: number | null;
+          seen_at?: string;
+          sku?: string | null;
+          started_at?: string | null;
+          title: string;
+          url?: string | null;
+          user_id?: string;
+          watchers?: number | null;
+        };
+        Update: {
+          bids?: number | null;
+          currency?: string | null;
+          ends_at?: string | null;
+          image_url?: string | null;
+          item_id?: string;
+          listing_type?: string | null;
+          price?: number | null;
+          quantity_available?: number | null;
+          quantity_sold?: number | null;
+          seen_at?: string;
+          sku?: string | null;
+          started_at?: string | null;
+          title?: string;
+          url?: string | null;
+          user_id?: string;
+          watchers?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ebay_listings_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "ebay_connections";
+            referencedColumns: ["user_id"];
+          },
+        ];
       };
       ebay_postage_labels: {
         Row: {
@@ -382,6 +460,13 @@ export type Database = {
         Returns: {
           added: number;
           updated: number;
+        }[];
+      };
+      ebay_save_listings: {
+        Args: { p_listings: Json; p_next_page?: number; p_pass_started: string; p_user?: string };
+        Returns: {
+          changed: number;
+          removed: number;
         }[];
       };
       ebay_save_postage: {

@@ -1,21 +1,23 @@
 "use client";
 
-import { Boxes, Home, Receipt, ShoppingBag, Tag } from "lucide-react";
+import { Home, LayoutList, Receipt, ShoppingBag, Tag } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 
-const TABS = [
+const TABS: { href: string; label: string; icon: typeof Home; also?: string[] }[] = [
   { href: "/", label: "Home", icon: Home },
   { href: "/sales", label: "Sales", icon: Tag },
   { href: "/purchases", label: "Purchases", icon: ShoppingBag },
-  { href: "/stock", label: "Stock", icon: Boxes },
+  // Stock lives under Listings.
+  { href: "/listings", label: "Listings", icon: LayoutList, also: ["/stock"] },
   { href: "/expenses", label: "Expenses", icon: Receipt },
-] as const;
+];
 
-function isActive(pathname: string | null, href: string) {
+function isActive(pathname: string | null, { href, also = [] }: (typeof TABS)[number]) {
   if (pathname === null) return false;
-  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+  if (href === "/") return pathname === "/";
+  return [href, ...also].some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
 // The current path is only known at request time, so each nav renders
@@ -41,8 +43,9 @@ function TabBarView({ pathname }: { pathname: string | null }) {
       className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
       <ul className="mx-auto grid max-w-md grid-cols-5">
-        {TABS.map(({ href, label, icon: Icon }) => {
-          const active = isActive(pathname, href);
+        {TABS.map((tab) => {
+          const { href, label, icon: Icon } = tab;
+          const active = isActive(pathname, tab);
           return (
             <li key={href}>
               <Link
@@ -80,8 +83,9 @@ function TopLinksView({ pathname }: { pathname: string | null }) {
   return (
     <nav aria-label="Main" className="hidden md:block">
       <ul className="flex items-center gap-1">
-        {TABS.map(({ href, label }) => {
-          const active = isActive(pathname, href);
+        {TABS.map((tab) => {
+          const { href, label } = tab;
+          const active = isActive(pathname, tab);
           return (
             <li key={href}>
               <Link

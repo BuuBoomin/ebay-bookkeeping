@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import {
   AddButton,
+  BackLink,
   Badge,
   EmptyState,
   List,
@@ -49,6 +50,7 @@ async function StockList({ searchParams }: Pick<PageProps<"/stock">, "searchPara
 
   return (
     <>
+      <BackLink href="/listings" label="Listings" />
       <PageHeader
         title="Stock"
         subtitle={

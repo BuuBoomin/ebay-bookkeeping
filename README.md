@@ -8,15 +8,17 @@ like an app.
   profit on each sale.
 - **Purchases:** what you bought, where and for how much, with a photo of the
   receipt. Split a bulk lot into individual items.
-- **Stock:** every item you have to sell, what it cost you, and whether it's
-  listed or sold. Selling an item marks it sold automatically.
+- **Listings:** what you have for sale on eBay right now, with prices, watchers,
+  quantities left and, for auctions, bids and end dates.
+- **Stock** (under Listings): every item you have to sell, what it cost you, and
+  whether it's listed or sold. Selling an item marks it sold automatically.
 - **Expenses:** mailers, fuel, subscriptions, with receipt photos.
 - **Overview:** profit for this month, last month, this tax year, last tax year
   or all time, plus a month-by-month breakdown.
 - **Export:** download a CSV of any of the above for your accountant or tax return.
 
-- **eBay:** connect your eBay account and your sales come in by themselves, with
-  eBay's fees and any refunds.
+- **eBay:** connect your eBay account and your sales and listings come in by
+  themselves, with eBay's fees, refunds and the postage labels you buy.
 
 ---
 
@@ -98,19 +100,22 @@ with Copy buttons. In short:
    `EBAY_RU_NAME`, then redeploy.
 5. Back on the site, tap **Connect eBay**.
 
-The site can only read your orders and payments; it can't change anything on
-eBay. Your sales from the start of last tax year come in first, then new sales,
+The site can only read your orders, listings and payments; it can't change
+anything on eBay. Your sales from the start of last tax year come in first, then new sales,
 refunds and fees whenever you open Overview or Sales. **Postage paid** fills in
 from the postage labels you buy on eBay. Your own changes to an imported sale
 (title, the stock item it was, notes) are kept, and so is postage paid you
 change, unless eBay's label charges for that sale change. Fill in what each item
 cost you by linking imported sales to your stock: they're marked
-**No item cost** until you do.
+**No item cost** until you do. The **Listings** tab shows your active eBay
+listings (from the eBay app, website or anywhere else), refreshed with each
+check; tap one to open it on eBay.
 
-If you set up the database before eBay support (or postage costs) was added, run
-the setup script again first (it won't lose anything): `/setup-check/script` on
-your site. If you connected eBay before postage costs were added, Settings asks
-you to reconnect once so eBay lets the site see postage label payments.
+If you set up the database before eBay support (or postage costs, or listings)
+was added, run the setup script again first (it won't lose anything):
+`/setup-check/script` on your site. If you connected eBay before postage costs or
+listings were added, Settings and the Listings tab ask you to reconnect once so
+eBay lets the site see them.
 
 eBay asks for signed requests to payment records for sellers registered in the
 UK or EU. The site tries without first; if eBay asks, it makes a signing key with
@@ -199,11 +204,11 @@ npm run dev               # http://localhost:3000
 ```
 supabase/migrations/   Database tables, security rules and report functions
 src/proxy.ts           Refreshes the login session; sends signed-out visitors to /login
-src/app/(app)/         Signed-in pages: overview, sales, purchases, stock, expenses, settings
+src/app/(app)/         Signed-in pages: overview, sales, purchases, listings, stock, expenses, settings
 src/app/export/        CSV downloads
 src/app/marketplace/   eBay sign-in (connect and the return from eBay)
 src/app/api/marketplace-account-deletion/  eBay's required account deletion notices
-src/lib/ebay/          eBay settings, sign-in, orders → sales, sync (with tests)
+src/lib/ebay/          eBay settings, sign-in, orders → sales, listings, sync (with tests)
 src/lib/               Money and date logic (with tests), Supabase clients, form checking
 src/components/        Shared UI: navigation, form fields, receipt uploader
 ```
@@ -226,6 +231,12 @@ src/components/        Shared UI: navigation, form fields, receipt uploader
   refunds for cancelled labels, splits it across the order's lines by what each
   sold for, and sets postage paid only when eBay's figure is new or has changed
   (`sales.postage_from_ebay` remembers the last one).
+- Listings come from the Trading API's `GetMyeBaySelling` (active list, 200 a
+  page), which covers listings made anywhere. `ebay_save_listings` saves each
+  page into `ebay_listings`; a copy that takes more than one check carries on
+  from `ebay_connections.listings_next_page`, and when the last page is saved,
+  listings not seen since the copy started (ended or sold out) are removed.
+  Listings belong to the eBay connection, so disconnecting removes them.
 - eBay tokens (and the signing key, if eBay asks for one) are encrypted
   (AES-256-GCM, key derived from the Cert ID) before they're stored.
 - Background sync: `pg_cron` runs `private.ebay_background_sync()` every 10
@@ -233,7 +244,8 @@ src/components/        Shared UI: navigation, form fields, receipt uploader
   random password kept in `private.background_sync` (a schema the API can't
   reach). The site checks it with `background_sync_check`, replies straight
   away and checks eBay for each connection in `after()`, acting for that user
-  with the secret key: `ebay_import_sales` and `ebay_save_postage` take a
+  with the secret key: `ebay_import_sales`, `ebay_save_postage` and
+  `ebay_save_listings` take a
   `p_user` only the `service_role` may use. Sales are dated in the time zone
   the site last saw you use (`ebay_connections.time_zone`).
 

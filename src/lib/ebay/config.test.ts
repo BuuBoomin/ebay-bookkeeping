@@ -5,6 +5,8 @@ import {
   EBAY_SCOPES,
   ebaySettingsSummary,
   grantedScopes,
+  hasListingsAccess,
+  hasPostageAccess,
   ORIGINAL_SCOPES,
   readEbaySettings,
 } from "./config";
@@ -107,7 +109,7 @@ describe("OAuth", () => {
     expect(url.searchParams.get("response_type")).toBe("code");
     expect(url.searchParams.get("state")).toBe("state123");
     expect(url.searchParams.get("scope")).toBe(
-      "https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly https://api.ebay.com/oauth/api_scope/commerce.identity.readonly https://api.ebay.com/oauth/api_scope/sell.finances",
+      "https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly https://api.ebay.com/oauth/api_scope/commerce.identity.readonly https://api.ebay.com/oauth/api_scope/sell.finances https://api.ebay.com/oauth/api_scope https://api.ebay.com/oauth/api_scope/sell.inventory.readonly",
     );
     expect(url.search).toContain("%20");
   });
@@ -123,6 +125,15 @@ describe("OAuth", () => {
     await refreshAccessToken(config, "r", fetchImpl, grantedScopes(EBAY_SCOPES.join(" ")));
     expect(asked[0]).toBe(ORIGINAL_SCOPES.join(" "));
     expect(asked[1]).toContain("sell.finances");
+  });
+
+  it("knows which connections can see postage and listings", () => {
+    const beforeListings = ORIGINAL_SCOPES.concat("https://api.ebay.com/oauth/api_scope/sell.finances").join(" ");
+    expect(hasPostageAccess(null)).toBe(false);
+    expect(hasListingsAccess(null)).toBe(false);
+    expect(hasPostageAccess(beforeListings)).toBe(true);
+    expect(hasListingsAccess(beforeListings)).toBe(false);
+    expect(hasListingsAccess(EBAY_SCOPES.join(" "))).toBe(true);
   });
 
   it("gets an app token for the signing key", async () => {

@@ -131,7 +131,7 @@ export function describeTokenError(code: string, description: string, grantType?
         ? "eBay needs you to sign in again (access expires after 18 months, or ends if you remove it in your eBay account)."
         : "That eBay sign-in has expired or was already used. Try connecting again.";
     case "invalid_scope":
-      return "Your eBay keyset isn't allowed one of the things the site asks for (orders, your username, or payments for postage costs). Check the keyset's OAuth scopes in the eBay developer portal.";
+      return "Your eBay keyset isn't allowed one of the things the site asks for (orders, your username, payments for postage costs, or your listings). Check the keyset's OAuth scopes in the eBay developer portal.";
     case "invalid_request":
       return /redirect/i.test(description)
         ? "eBay didn't recognise EBAY_RU_NAME. Copy the RuName again from the User Tokens page in the eBay developer portal."

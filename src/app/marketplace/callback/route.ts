@@ -106,6 +106,18 @@ export async function GET(request: NextRequest) {
     console.error("Saving the eBay connection failed", error.code, error.message);
     return done(explainDataError(error).kind === "missing" ? "database" : "error");
   }
+  // Copy listings afresh, without another account's. Best effort, so a
+  // database set up before listings came in can still connect.
+  await supabase
+    .from("ebay_connections")
+    .update({
+      listings_synced_at: null,
+      listings_next_page: null,
+      listings_pass_started_at: null,
+      listings_error: null,
+    })
+    .eq("user_id", userId);
+  if (!sameAccount) await supabase.from("ebay_listings").delete().eq("user_id", userId);
   // For background checks, which date sales in your time zone. Best effort:
   // the site also saves it whenever it checks eBay.
   const timeZone = request.cookies.get(TIMEZONE_COOKIE)?.value ?? "";

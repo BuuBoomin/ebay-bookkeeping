@@ -148,6 +148,62 @@ begin
   raise notice 'OK: eBay postage labels are kept apart per user';
 end $$;
 
+
+-- eBay listings: a copy is saved a page at a time; ended listings go once a copy finishes.
+select set_config('request.jwt.claims','{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+insert into public.ebay_connections (refresh_token) values ('test');
+do $$
+declare r record; c record;
+begin
+  select * into r from public.ebay_save_listings('[{"item_id":"L1","title":"Blue vase","price":20,"currency":"AUD","quantity_available":1,"watchers":2,"listing_type":"FixedPriceItem","started_at":"2026-12-01T00:00:00Z"},{"item_id":"L2","title":"Old lamp","price":35,"currency":"AUD","quantity_available":1}]'::jsonb,
+    '2026-12-15T00:00:00Z', 2);
+  if r.changed <> 2 or r.removed <> 0 then raise exception 'page 1: %', row_to_json(r); end if;
+  select * into c from public.ebay_connections;
+  if c.listings_next_page <> 2 or c.listings_synced_at is not null then raise exception 'copy not in progress: %', row_to_json(c); end if;
+  select * into r from public.ebay_save_listings('[{"item_id":"L3","title":"Tea set","price":50,"currency":"AUD","quantity_available":3,"quantity_sold":1}]'::jsonb,
+    '2026-12-15T00:00:00Z');
+  if r.changed <> 1 or r.removed <> 0 or (select count(*) from public.ebay_listings) <> 3 then raise exception 'page 2: %', row_to_json(r); end if;
+  select * into c from public.ebay_connections;
+  if c.listings_next_page is not null or c.listings_synced_at is null then raise exception 'copy not finished: %', row_to_json(c); end if;
+
+  -- The next copy: the vase's price changed, the lamp sold, the tea set is the
+  -- same (a new end time on its own doesn't count as a change, but is saved).
+  select * into r from public.ebay_save_listings('[{"item_id":"L1","title":"Blue vase","price":18,"currency":"AUD","quantity_available":1,"watchers":2,"listing_type":"FixedPriceItem","started_at":"2026-12-01T00:00:00Z"},{"item_id":"L3","title":"Tea set","price":50,"currency":"AUD","quantity_available":3,"quantity_sold":1,"ends_at":"2027-01-14T00:10:00Z"},{"item_id":"L3","title":"Tea set","price":50,"currency":"AUD","quantity_available":3,"quantity_sold":1,"ends_at":"2027-01-14T00:10:00Z"}]'::jsonb,
+    '2026-12-15T00:10:00Z');
+  if r.changed <> 1 or r.removed <> 1 then raise exception 'second copy: %', row_to_json(r); end if;
+  if (select ends_at from public.ebay_listings where item_id = 'L3') <> '2027-01-14T00:10:00Z' then
+    raise exception 'new end time not saved';
+  end if;
+  if (select string_agg(item_id || '=' || price, ',' order by item_id) from public.ebay_listings) <> 'L1=18.00,L3=50.00' then
+    raise exception 'listings after second copy: %', (select string_agg(item_id || '=' || price, ',') from public.ebay_listings);
+  end if;
+  raise notice 'OK: eBay listings are copied a page at a time and ended ones removed';
+end $$;
+
+-- B can't see A's listings or remove them.
+select set_config('request.jwt.claims','{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
+do $$
+declare r record;
+begin
+  if (select count(*) from public.ebay_listings) <> 0 then raise exception 'B sees A listings'; end if;
+  -- Listings only exist for a connected eBay account.
+  begin
+    perform public.ebay_save_listings('[{"item_id":"N1","title":"No account"}]'::jsonb, now());
+    raise exception 'should not get here';
+  exception when foreign_key_violation then null;
+  end;
+  insert into public.ebay_connections (refresh_token) values ('test-b');
+  select * into r from public.ebay_save_listings('[]'::jsonb, now());
+  if r.removed <> 0 then raise exception 'B removed listings: %', row_to_json(r); end if;
+  raise notice 'OK: eBay listings are kept apart per user';
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+do $$ begin
+  if (select count(*) from public.ebay_listings) <> 2 then raise exception 'A lost listings'; end if;
+end $$;
+
 -- Background sync: only the site's secret key may act for a user.
 select set_config('request.jwt.claims','{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
 do $$
@@ -161,6 +217,12 @@ begin
   end;
   begin
     perform public.ebay_save_postage('[]'::jsonb, '22222222-2222-2222-2222-222222222222');
+    raise exception 'should not get here';
+  exception when others then
+    if sqlerrm <> 'Not allowed' then raise; end if;
+  end;
+  begin
+    perform public.ebay_save_listings('[]'::jsonb, now(), null, '22222222-2222-2222-2222-222222222222');
     raise exception 'should not get here';
   exception when others then
     if sqlerrm <> 'Not allowed' then raise; end if;
@@ -194,6 +256,15 @@ begin
     '22222222-2222-2222-2222-222222222222');
   if r.updated <> 1 or (select shipping_cost from public.sales where ebay_line_item_id = 'BGL1') <> 8.80 then
     raise exception 'background postage: % updated', r.updated;
+  end if;
+  select * into r from public.ebay_save_listings('[{"item_id":"BGI","title":"Listed overnight","price":12}]'::jsonb, now(), null,
+    '22222222-2222-2222-2222-222222222222');
+  if r.changed <> 1 or (select user_id from public.ebay_listings where item_id = 'BGI') <> '22222222-2222-2222-2222-222222222222' then
+    raise exception 'background listings: %', row_to_json(r);
+  end if;
+  delete from public.ebay_connections where user_id = '22222222-2222-2222-2222-222222222222';
+  if exists (select 1 from public.ebay_listings where item_id = 'BGI') then
+    raise exception 'listings stayed after disconnecting';
   end if;
   begin
     perform public.ebay_import_sales('[]'::jsonb);

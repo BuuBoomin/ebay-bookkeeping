@@ -22,7 +22,7 @@ export async function syncEbayNow(force: boolean): Promise<SyncOutcome> {
       budgetMs: Number(process.env.EBAY_SYNC_BUDGET_MS) || undefined,
     },
   );
-  if (outcome.status === "ok" && (outcome.added || outcome.updated)) {
+  if (outcome.status === "ok" && (outcome.added || outcome.updated || outcome.listingsChanged)) {
     revalidatePath("/", "layout");
   }
   return outcome;
