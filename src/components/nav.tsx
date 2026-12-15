@@ -9,8 +9,7 @@ const TABS: { href: string; label: string; icon: typeof Home; also?: string[] }[
   { href: "/", label: "Home", icon: Home },
   { href: "/sales", label: "Sales", icon: Tag },
   { href: "/purchases", label: "Purchases", icon: ShoppingBag },
-  // Stock lives under Listings.
-  { href: "/listings", label: "Listings", icon: LayoutList, also: ["/stock"] },
+  { href: "/listings", label: "Listings", icon: LayoutList },
   { href: "/expenses", label: "Expenses", icon: Receipt },
 ];
 

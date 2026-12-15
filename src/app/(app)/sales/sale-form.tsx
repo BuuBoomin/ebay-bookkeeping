@@ -29,11 +29,26 @@ export type SaleFormValues = {
   notes: string;
   ebay_order_id?: string | null;
   ebay_item_id?: string | null;
+  /** How many were sold in this sale; empty means one. */
+  quantity?: number | null;
+  /** Where the item cost came from: an eBay listing, typed in, or an older stock item. */
+  cost_source?: string | null;
   /** What eBay's postage labels for this sale came to, when the site last set postage paid. */
   postage_from_ebay?: number | null;
 };
 
 export type StockOption = { id: string; name: string; cost: number };
+
+export type ListingOption = {
+  itemId: string;
+  title: string;
+  active: boolean;
+  /** Whether a purchase cost has been added to the listing. */
+  hasCost: boolean;
+  unitsLeft: number;
+  /** What the next unit sold from it cost you. */
+  nextUnitCents: number | null;
+};
 
 const AMOUNT_FIELDS = [
   "sale_price",
@@ -53,23 +68,42 @@ function amountsFrom(sale: SaleFormValues): Record<(typeof AMOUNT_FIELDS)[number
 export function SaleForm({
   sale,
   stock,
+  listings,
   currency,
   symbol,
 }: {
   sale: SaleFormValues;
   stock: StockOption[];
+  listings: ListingOption[];
   currency: string;
   symbol: string;
 }) {
   const [state, action] = useActionState<FormState, FormData>(saveSale, null);
   const [channel, setChannel] = useState(sale.channel);
   const [itemId, setItemId] = useState(sale.item_id ?? "");
+  const [listingId, setListingId] = useState(sale.ebay_item_id ?? "");
+  const [quantity, setQuantity] = useState(String(sale.quantity ?? 1));
+  // A cost typed in stays; otherwise the listing's cost is used.
+  const [useListingCost, setUseListingCost] = useState(
+    sale.cost_source === "listing" || (!sale.cost_source && toCents(sale.cost_of_goods) === 0),
+  );
   const [amounts, setAmounts] = useState(() => amountsFrom(sale));
   const titleRef = useRef<HTMLInputElement>(null);
 
+  const imported = Boolean(sale.ebay_order_id);
   const item = stock.find((s) => s.id === itemId);
+  const listing = item ? undefined : listings.find((l) => l.itemId === listingId);
+  const fromListing = Boolean(listingId) && !item && useListingCost;
   const cents = (k: (typeof AMOUNT_FIELDS)[number]) => parseMoneyInput(amounts[k]) ?? 0;
-  const costOfGoods = item ? toCents(item.cost) : cents("cost_of_goods");
+  // What the listing's cost comes to for this sale: as saved, or worked out for a new link.
+  const units = imported ? (sale.quantity ?? 1) : Math.max(1, Number.parseInt(quantity, 10) || 1);
+  const listingCost =
+    sale.cost_source === "listing" && sale.ebay_item_id === listingId && (imported || units === (sale.quantity ?? 1))
+      ? toCents(sale.cost_of_goods)
+      : listing?.nextUnitCents !== null && listing?.nextUnitCents !== undefined && units <= listing.unitsLeft
+        ? listing.nextUnitCents * units
+        : null;
+  const costOfGoods = item ? toCents(item.cost) : fromListing ? (listingCost ?? 0) : cents("cost_of_goods");
   const income = cents("sale_price") + cents("shipping_charged") - cents("refunded");
   const profit = income - cents("fees") - cents("shipping_cost") - costOfGoods;
 
@@ -108,9 +142,49 @@ export function SaleForm({
         </div>
       </fieldset>
 
-      {stock.length > 0 ? (
+      {!imported && listings.length > 0 && !item ? (
         <SelectField
-          label="From your stock"
+          label="Which eBay listing"
+          name="listing_item_id"
+          state={state}
+          value={listingId}
+          onChange={(e) => {
+            setListingId(e.target.value);
+            const picked = listings.find((l) => l.itemId === e.target.value);
+            if (picked && titleRef.current && !titleRef.current.value) {
+              titleRef.current.value = picked.title;
+            }
+          }}
+          hint="If you sold something you had listed, pick it so what you paid comes across."
+        >
+          <option value="">Not from a listing</option>
+          {listings.map((l) => (
+            <option key={l.itemId} value={l.itemId}>
+              {l.title}
+              {l.active ? "" : " (ended)"}
+              {l.hasCost ? "" : " (no cost yet)"}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
+
+      {listingId && !item && !imported ? (
+        <TextField
+          label="How many sold"
+          name="quantity"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={10000}
+          state={state}
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
+        />
+      ) : null}
+
+      {stock.length > 0 && !listingId ? (
+        <SelectField
+          label="From older stock"
           name="item_id"
           state={state}
           value={itemId}
@@ -123,7 +197,7 @@ export function SaleForm({
           }}
           hint="Pick the item to count what it cost you and mark it sold."
         >
-          <option value="">Not from stock</option>
+          <option value="">Not from older stock</option>
           {stock.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name} ({formatMoney(toCents(s.cost), currency)})
@@ -172,7 +246,19 @@ export function SaleForm({
             <p className="num flex h-11 items-center rounded-xl bg-surface-2 px-3 text-muted">
               {formatMoney(toCents(item.cost), currency)}
             </p>
-            <p className="mt-1 text-[13px] text-muted">From your stock</p>
+            <p className="mt-1 text-[13px] text-muted">From older stock</p>
+          </div>
+        ) : fromListing ? (
+          <div>
+            <span className="label">Item cost</span>
+            <p className="num flex h-11 items-center rounded-xl bg-surface-2 px-3 text-muted">
+              {listingCost === null ? "Not known yet" : formatMoney(listingCost, currency)}
+            </p>
+            <p className="mt-1 text-[13px] text-muted">
+              {listingCost === null
+                ? "Fills in once you add the cost on Listings"
+                : "From the eBay listing"}
+            </p>
           </div>
         ) : (
           <MoneyField
@@ -193,6 +279,26 @@ export function SaleForm({
           {...amountProps("refunded")}
         />
       </div>
+
+      {listingId && !item ? (
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            name="cost_from_listing"
+            value="1"
+            checked={useListingCost}
+            onChange={(e) => setUseListingCost(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+          />
+          <span>
+            Use the purchase cost from the eBay listing
+            <span className="block text-[13px] text-muted">
+              Untick to type in a different cost for this sale. Syncing with eBay won&rsquo;t change
+              a cost you type in.
+            </span>
+          </span>
+        </label>
+      ) : null}
 
       <NotesField state={state} defaultValue={sale.notes} />
 
@@ -228,7 +334,7 @@ export function SaleForm({
             </>
           ) : null}
           . eBay keeps the date, price, postage charged, fees and refunds up to date; the title,
-          stock item and notes are yours to change.{" "}
+          item cost and notes are yours to change.{" "}
           {sale.postage_from_ebay !== null && sale.postage_from_ebay !== undefined ? (
             <>
               Postage paid came from eBay: your postage labels for this sale cost{" "}

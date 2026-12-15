@@ -37,6 +37,7 @@ describe("runSignedInChecks", () => {
     const checks = await runSignedInChecks(client, "user-1");
     expect(checks.map((c) => [c.title, c.status])).toEqual([
       ["Your data tables", "ok"],
+      ["Listing costs", "ok"],
       ["Reports", "ok"],
       ["Receipt storage", "ok"],
     ]);
@@ -51,10 +52,11 @@ describe("runSignedInChecks", () => {
       upload: { data: null, error: { message: "Bucket not found" } },
     });
     const checks = await runSignedInChecks(client, "user-1");
-    expect(checks.map((c) => c.status)).toEqual(["fail", "fail", "fail"]);
+    expect(checks.map((c) => c.status)).toEqual(["fail", "fail", "fail", "fail"]);
     expect(checks[0].detail).toMatch(/tables .* are missing/);
-    expect(checks[1].detail).toMatch(/reports are missing/);
-    expect(checks[2].detail).toMatch(/bucket is missing/);
+    expect(checks[1].detail).toMatch(/eBay listings are missing/);
+    expect(checks[2].detail).toMatch(/reports are missing/);
+    expect(checks[3].detail).toMatch(/bucket is missing/);
     for (const c of checks) expect(c.detail).toMatch(/setup script/);
   });
 
@@ -80,13 +82,13 @@ describe("runSignedInChecks", () => {
     const checks = await runSignedInChecks(client, "user-1");
     expect(checks[0]).toMatchObject({ status: "fail" });
     expect(checks[0].detail).toMatch(/isn't letting/);
-    expect(checks[2].detail).toMatch(/isn't letting you upload/);
+    expect(checks[3].detail).toMatch(/isn't letting you upload/);
   });
 
   it("notices when a test upload can't be deleted", async () => {
     const { client } = fakeClient({ remove: { data: [], error: null } });
     const checks = await runSignedInChecks(client, "user-1");
-    expect(checks[2]).toMatchObject({ status: "fail" });
-    expect(checks[2].detail).toMatch(/delete receipts/);
+    expect(checks[3]).toMatchObject({ status: "fail" });
+    expect(checks[3].detail).toMatch(/delete receipts/);
   });
 });

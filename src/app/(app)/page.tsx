@@ -1,4 +1,4 @@
-import { Boxes, MessageCircle, Plus, ScanSearch } from "lucide-react";
+import { LayoutList, MessageCircle, Plus, ScanSearch } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import {
@@ -11,10 +11,11 @@ import {
 import { saleIncomeCents, saleProfitCents, summarize } from "@/lib/calc";
 import { channelLabel } from "@/lib/constants";
 import { guessSettings } from "@/lib/guess-settings";
+import { unitsCost } from "@/lib/listing-costs";
 import { toCents } from "@/lib/money";
 import { allPeriods, resolvePeriod } from "@/lib/periods";
 import { features } from "@/lib/features";
-import { getContext } from "@/lib/session";
+import { getContext, type PageContext } from "@/lib/session";
 import { EbayStatus } from "@/components/ebay-status";
 import { SettingsForm } from "./settings/settings-form";
 import { DataErrorNotice } from "@/components/data-error-notice";
@@ -102,7 +103,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
           {money(s.cashProfit)}
         </p>
         <p className="mt-1 text-[13px] text-muted">
-          Money in from sales, minus fees, postage, stock bought and expenses.
+          Money in from sales, minus fees, postage, purchases and expenses.
         </p>
         <div className="mt-4 flex items-baseline justify-between gap-3 border-t border-line pt-3">
           <p className="text-sm text-muted">
@@ -124,23 +125,14 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
           hint={`${s.salesCount} ${s.salesCount === 1 ? "sale" : "sales"}`}
         />
         <StatTile label="Fees & postage" value={money(s.sellingCosts)} />
-        <StatTile label="Stock bought" value={money(s.purchases)} />
+        <StatTile label="Purchases" value={money(s.purchases)} />
         <StatTile label="Expenses" value={money(s.expenses)} />
       </div>
 
-      <Link
-        href="/stock"
-        className="card mb-5 flex items-center gap-3 p-4 transition-colors hover:bg-surface-2"
-      >
-        <Boxes size={20} className="text-accent" aria-hidden />
-        <p className="flex-1 text-sm">
-          <span className="font-medium">
-            {s.stockCount} unsold {s.stockCount === 1 ? "item" : "items"}
-          </span>
-          <span className="text-muted"> in stock</span>
-        </p>
-        <p className="num text-sm text-muted">{money(s.stockCost)} cost</p>
-      </Link>
+      <Suspense fallback={<div className="card mb-5 h-[58px]" aria-hidden />}>
+        {/* Stock items recorded before Listings took over still count. */}
+        <ListingsCard ctx={ctx} olderStock={s.stockCount} />
+      </Suspense>
 
       <AssistantActions />
 
@@ -276,5 +268,57 @@ function LoadingDashboard() {
         ))}
       </div>
     </div>
+  );
+}
+
+/** What's listed on eBay, and how much of it has a purchase cost. */
+async function ListingsCard({ ctx, olderStock }: { ctx: PageContext; olderStock: number }) {
+  const [{ data: listings }, { data: costs }] = await Promise.all([
+    ctx.supabase.from("ebay_listings").select("item_id, quantity_available"),
+    // Missing on a database without the latest setup script: then costs are unknown.
+    ctx.supabase.from("ebay_listing_cost_status").select("ebay_item_id, quantity, cost, units_sold"),
+  ]);
+  const active = listings ?? [];
+  const byItem = new Map((costs ?? []).map((c) => [c.ebay_item_id, c]));
+  let missing = 0;
+  let known = 0;
+  for (const l of active) {
+    const c = byItem.get(l.item_id);
+    if (!c) {
+      missing++;
+      continue;
+    }
+    const sold = Math.min(c.units_sold ?? 0, c.quantity);
+    const units = Math.min(Math.max(l.quantity_available ?? 1, 0), c.quantity - sold);
+    known += unitsCost(toCents(c.cost), c.quantity, sold, sold + units);
+  }
+  if (active.length === 0 && olderStock === 0) return null;
+  return (
+    <Link
+      href={missing ? "/listings?show=missing" : "/listings"}
+      className="card mb-5 flex items-center gap-3 p-4 transition-colors hover:bg-surface-2"
+    >
+      <LayoutList size={20} className="text-accent" aria-hidden />
+      <p className="flex-1 text-sm">
+        <span className="font-medium">
+          {active.length} {active.length === 1 ? "listing" : "listings"} on eBay
+        </span>
+        {missing ? (
+          <span className="block text-[13px] text-warning-fg">{missing} missing a purchase cost</span>
+        ) : active.length ? (
+          <span className="block text-[13px] text-muted">All have a purchase cost</span>
+        ) : (
+          <span className="block text-[13px] text-muted">
+            {olderStock} older stock {olderStock === 1 ? "item" : "items"} unsold
+          </span>
+        )}
+      </p>
+      {costs && known > 0 ? (
+        <p className="num text-right text-sm text-muted">
+          {ctx.fmt.money(known)}
+          <span className="block text-[11px]">{missing ? "known cost" : "cost"}</span>
+        </p>
+      ) : null}
+    </Link>
   );
 }

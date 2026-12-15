@@ -7,6 +7,7 @@ import { isUuid } from "@/lib/form";
 import { currencySymbol } from "@/lib/money";
 import { getContext } from "@/lib/session";
 import { deleteSale } from "../actions";
+import { saleChoices } from "../choices";
 import { SaleForm } from "../sale-form";
 import { DataErrorNotice } from "@/components/data-error-notice";
 
@@ -36,16 +37,7 @@ async function EditSale({ params }: Pick<PageProps<"/sales/[id]">, "params">) {
   if (saleError) return <DataErrorNotice error={saleError} />;
   if (!sale) notFound();
 
-  // Unsold stock, plus the item already linked to this sale.
-  const { data: stock, error } = await ctx.supabase
-    .from("items")
-    .select("id, name, cost")
-    .or(
-      sale.item_id
-        ? `status.in.(in_stock,listed),id.eq.${sale.item_id}`
-        : "status.in.(in_stock,listed)",
-    )
-    .order("name");
+  const { stock, listings, error } = await saleChoices(ctx, sale);
   if (error) return <DataErrorNotice error={error} />;
 
   return (
@@ -55,6 +47,7 @@ async function EditSale({ params }: Pick<PageProps<"/sales/[id]">, "params">) {
         currency={ctx.currency}
         symbol={currencySymbol(ctx.currency)}
         stock={stock}
+        listings={listings}
         sale={sale}
       />
       <div className="mt-8 border-t border-line pt-5">

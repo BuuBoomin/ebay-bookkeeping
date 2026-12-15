@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { FormReader, friendlyError, isUuid, type FormState } from "@/lib/form";
-import { fromCents, parseMoneyInput } from "@/lib/money";
 import { removeReceipt } from "@/lib/receipts";
 import { getSession } from "@/lib/session";
 
@@ -24,16 +23,6 @@ export async function savePurchase(_prev: FormState, formData: FormData): Promis
     f.errors.description = "Say what you bought or where.";
   }
 
-  // Items typed in when adding a new purchase.
-  const costs = formData.getAll("item_cost").map(String);
-  const items = formData
-    .getAll("item_name")
-    .map((name, i) => ({ name: String(name).trim().slice(0, 200), cents: parseMoneyInput(costs[i] ?? "") }))
-    .filter((item) => item.name);
-  if (items.some((item) => item.cents === null || item.cents < 0)) {
-    f.errors.items = "Check the item costs: use amounts like 12.50.";
-  }
-
   if (!f.ok) return { fieldErrors: f.errors };
 
   if (id) {
@@ -48,27 +37,12 @@ export async function savePurchase(_prev: FormState, formData: FormData): Promis
       await removeReceipt(supabase, old.receipt_path);
     }
   } else {
-    const { data: created, error } = await supabase
+    const requestId = formData.get("request_id");
+    const { error } = await supabase
       .from("purchases")
-      .insert(values)
-      .select("id")
-      .single();
-    if (error) return { error: friendlyError(error) };
-
-    if (items.length) {
-      const { error: itemsError } = await supabase.from("items").insert(
-        items.map((item) => ({
-          purchase_id: created.id,
-          name: item.name,
-          cost: fromCents(item.cents ?? 0),
-        })),
-      );
-      if (itemsError) {
-        // Don't leave a half-saved purchase behind.
-        await supabase.from("purchases").delete().eq("id", created.id);
-        return { error: friendlyError(itemsError) };
-      }
-    }
+      .insert({ ...values, client_request_id: isUuid(requestId) ? requestId : null });
+    // 23505: this exact form was already saved (a second tap on Save).
+    if (error && error.code !== "23505") return { error: friendlyError(error) };
   }
 
   revalidatePath("/", "layout");
@@ -85,6 +59,8 @@ export async function deletePurchase(formData: FormData) {
       .eq("id", id)
       .maybeSingle();
     const { error } = await supabase.from("purchases").delete().eq("id", id);
+    // 23503: it's linked to an eBay listing, which keeps it.
+    if (error?.code === "23503") redirect(`/purchases/${id}?delete=blocked`);
     if (!error) await removeReceipt(supabase, old?.receipt_path);
     revalidatePath("/", "layout");
   }

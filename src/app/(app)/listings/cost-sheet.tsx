@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, Plus, Search, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   createContext,
@@ -402,6 +403,15 @@ function CostSheet({
           {mode === "new" && !c ? (
             <p className="text-[13px] text-muted">
               Saving adds this to Purchases once. When it sells, the cost goes onto the sale by itself.
+            </p>
+          ) : null}
+          {c && c.unitsSold < c.quantity ? (
+            <p className="text-[13px] text-muted">
+              Sold it in person instead?{" "}
+              <Link href={`/sales/new?listing=${listing.itemId}`} className="text-accent underline">
+                Record the sale
+              </Link>{" "}
+              and pick this listing, so its cost comes across.
             </p>
           ) : null}
         </form>

@@ -88,7 +88,8 @@ async function Settings({ searchParams }: Pick<PageProps<"/settings">, "searchPa
               <option value="sales">Sales</option>
               <option value="purchases">Purchases</option>
               <option value="expenses">Expenses</option>
-              <option value="stock">Stock (all items)</option>
+              <option value="listings">Listing costs (right now)</option>
+              <option value="stock">Older stock items</option>
             </select>
           </div>
           <div>
@@ -312,7 +313,7 @@ async function EbaySection({
         {hasListingsAccess(conn.scopes) ? ", and your listings," : ""}{" "}
         come in whenever you open Overview or Sales
         {report.status.state === "on" ? ", and in the background" : ""}. Your own changes to a sale
-        (title, stock item,
+        (title, item cost,
         notes) are kept, and so is postage paid you change, unless eBay&rsquo;s label charges for
         it change.
       </p>

@@ -16,7 +16,7 @@ export async function runSignedInChecks(
   supabase: SupabaseClient<Database>,
   userId: string,
 ): Promise<Check[]> {
-  const [tables, ebay, labels, listings, reports, storage] = await Promise.all([
+  const [tables, ebay, labels, listings, saleCosts, purchaseLinks, costs, assigned, reports, storage] = await Promise.all([
     supabase.from("sales").select("id, postage_from_ebay").limit(1),
     supabase
       .from("ebay_connections")
@@ -24,6 +24,11 @@ export async function runSignedInChecks(
       .limit(1),
     supabase.from("ebay_postage_labels").select("label_key").limit(1),
     supabase.from("ebay_listings").select("item_id").limit(1),
+    // What you paid for each eBay listing, and how it follows the item into its sales.
+    supabase.from("sales").select("id, quantity, cost_source, listing_cost_id").limit(1),
+    supabase.from("purchases").select("id, ebay_item_id, client_request_id").limit(1),
+    supabase.from("ebay_listing_cost_status").select("id, units_left, cents_left").limit(1),
+    supabase.from("purchase_assignments").select("purchase_id, to_listings").limit(1),
     supabase.rpc("period_summary").single(),
     checkReceiptStorage(supabase, userId),
   ]);
@@ -32,6 +37,11 @@ export async function runSignedInChecks(
       "Your data tables",
       "Some of the tables (or newer parts of them) that hold your records are missing.",
       tables.error ?? ebay.error ?? labels.error ?? listings.error,
+    ),
+    databaseCheck(
+      "Listing costs",
+      "The newer parts that link what you paid to your eBay listings are missing.",
+      saleCosts.error ?? purchaseLinks.error ?? costs.error ?? assigned.error,
     ),
     databaseCheck("Reports", "The overview reports are missing.", reports.error),
     storage,

@@ -116,10 +116,10 @@ async function profitReport(ctx: PageContext, key: LedgerQuery & { op: "getProfi
     calculation: [
       `Sales ${m(s.income)} from ${s.salesCount} ${s.salesCount === 1 ? "sale" : "sales"}, after refunds`,
       `− fees and postage ${m(s.sellingCosts)}`,
-      `− stock bought ${m(s.purchases)}`,
+      `− purchases ${m(s.purchases)}`,
       `− expenses ${m(s.expenses)}`,
       `= profit ${m(s.cashProfit)}`,
-      `Profit on items sold uses what each sold item cost (${m(s.costOfGoods)}) instead of stock bought.`,
+      `Profit on items sold uses what each sold item cost (${m(s.costOfGoods)}) instead of purchases.`,
       "The same figures as Overview for this period.",
     ],
     links: [
@@ -139,6 +139,13 @@ async function agedListings(ctx: PageContext, q: LedgerQuery & { op: "getAgedLis
     .limit(50);
   if (error) return failed(error);
   const n = count ?? data.length;
+  const { data: costs } = data.length
+    ? await ctx.supabase
+        .from("ebay_listing_cost_status")
+        .select("ebay_item_id, cents_left")
+        .in("ebay_item_id", data.map((l) => l.item_id))
+    : { data: [] };
+  const costOf = new Map((costs ?? []).map((c) => [c.ebay_item_id, c.cents_left ?? 0]));
   return {
     label: "My business",
     period: `Listed before ${ctx.fmt.date(cutoff.slice(0, 10))}`,
@@ -147,13 +154,18 @@ async function agedListings(ctx: PageContext, q: LedgerQuery & { op: "getAgedLis
       : `None of your active listings have been up for over ${q.days} days.`,
     records: data.map((l) => ({
       title: l.title,
-      meta: l.started_at ? `Listed ${ctx.fmt.date(l.started_at.slice(0, 10))}` : undefined,
+      meta: [
+        l.started_at ? `Listed ${ctx.fmt.date(l.started_at.slice(0, 10))}` : null,
+        costOf.has(l.item_id) ? `cost ${ctx.fmt.money(costOf.get(l.item_id)!)}` : "no cost yet",
+      ]
+        .filter(Boolean)
+        .join(" · "),
       amount: l.price === null ? undefined : `${l.currency ?? ""} ${Number(l.price).toFixed(2)}`.trim(),
       href: l.url ?? undefined,
     })),
     calculation: [
       `Active listings copied from eBay that started more than ${q.days} days ago.`,
-      "Listings aren't linked to what the item cost you, so cost isn't shown here.",
+      "Cost is what you added to the listing on Listings, for the units not sold yet.",
       ...(n > data.length ? [`Showing the oldest ${data.length}.`] : []),
     ],
     links: [{ href: "/listings?sort=oldest", label: "Open Listings" }],
@@ -161,42 +173,67 @@ async function agedListings(ctx: PageContext, q: LedgerQuery & { op: "getAgedLis
 }
 
 async function unsoldCost(ctx: PageContext): Promise<Answer> {
-  const [summary, top, free] = await Promise.all([
+  const [summary, costs, listings, oldTop] = await Promise.all([
     ctx.supabase.rpc("period_summary", {}).single(),
+    ctx.supabase
+      .from("ebay_listing_cost_status")
+      .select("ebay_item_id, title, quantity, units_left, cents_left")
+      .gt("units_left", 0),
+    ctx.supabase.from("ebay_listings").select("item_id"),
     ctx.supabase
       .from("items")
       .select("id, name, cost, status")
       .in("status", ["in_stock", "listed"])
       .order("cost", { ascending: false })
       .limit(10),
-    ctx.supabase
-      .from("items")
-      .select("id", { count: "exact", head: true })
-      .in("status", ["in_stock", "listed"])
-      .eq("cost", 0),
   ]);
-  const error = summary.error ?? top.error ?? free.error;
+  const error = summary.error ?? listings.error ?? oldTop.error;
   if (error) return failed(error);
   const s = summarize(summary.data!);
-  const noCost = free.count ?? 0;
+  // Without the latest setup script there are no listing costs yet.
+  const withCost = costs.error ? [] : costs.data;
+  const active = new Set(listings.data!.map((l) => l.item_id));
+  const costed = new Set(withCost.map((c) => c.ebay_item_id));
+  const missing = [...active].filter((id) => !costed.has(id)).length;
+  const listingCents = withCost.reduce((sum, c) => sum + (c.cents_left ?? 0), 0);
+  const units = withCost.reduce((sum, c) => sum + (c.units_left ?? 0), 0);
+  const total = listingCents + s.stockCost;
+
+  const records = [
+    ...withCost.map((c) => ({
+      title: c.title || `eBay item ${c.ebay_item_id}`,
+      meta: `${active.has(c.ebay_item_id) ? "Listed" : "Listing ended"}${(c.units_left ?? 0) > 1 ? ` · ${c.units_left} left` : ""}`,
+      cents: c.cents_left ?? 0,
+      href: active.has(c.ebay_item_id) ? `/listings?q=${encodeURIComponent(c.title.slice(0, 60))}` : "/listings#ended-heading",
+    })),
+    ...oldTop.data!.map((i) => ({
+      title: i.name,
+      meta: "Older stock item",
+      cents: Math.round(Number(i.cost) * 100),
+      href: "/purchases",
+    })),
+  ]
+    .sort((a, b) => b.cents - a.cents)
+    .slice(0, 10);
+
   return {
     label: "My business",
     period: "Right now",
-    text: `You have ${ctx.fmt.money(s.stockCost)} (${ctx.currency}) tied up in ${s.stockCount} unsold ${s.stockCount === 1 ? "item" : "items"}.`,
-    records: top.data!.map((i) => ({
-      title: i.name,
-      meta: i.status === "listed" ? "Listed" : "In stock",
-      amount: ctx.fmt.amount(i.cost),
-      href: `/stock/${i.id}`,
-    })),
+    text:
+      `You have ${ctx.fmt.money(total)} (${ctx.currency}) of known purchase cost in things not sold yet` +
+      (missing ? `, plus ${missing} eBay ${missing === 1 ? "listing" : "listings"} with no purchase cost recorded.` : "."),
+    records: records.map((r) => ({ title: r.title, meta: r.meta, amount: ctx.fmt.money(r.cents), href: r.href })),
     calculation: [
-      "What you paid for each item marked In stock or Listed, added up.",
-      ...(noCost
-        ? [`${noCost} ${noCost === 1 ? "item has" : "items have"} no cost recorded and ${noCost === 1 ? "counts" : "count"} as ${ctx.fmt.money(0)}.`]
+      `What's left of the cost you added to eBay listings: ${ctx.fmt.money(listingCents)} for ${units} ${units === 1 ? "unit" : "units"}, including listings that ended without selling.`,
+      ...(s.stockCount ? [`Older stock items from before Listings, not sold yet: ${ctx.fmt.money(s.stockCost)}.`] : []),
+      ...(missing
+        ? [`${missing} active ${missing === 1 ? "listing has" : "listings have"} no purchase cost yet, so ${missing === 1 ? "it isn't" : "they aren't"} counted. An unknown cost is never treated as zero.`]
         : []),
-      "The same figure as the stock card on Overview.",
+      "Purchases not assigned to any listing aren't counted.",
     ],
-    links: [{ href: "/stock", label: "Open Stock" }],
+    links: [
+      missing ? { href: "/listings?show=missing", label: "Add missing costs" } : { href: "/listings", label: "Open Listings" },
+    ],
   };
 }
 

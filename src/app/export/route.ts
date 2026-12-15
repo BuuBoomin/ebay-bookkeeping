@@ -33,6 +33,12 @@ class ExportError extends Error {
 
 const amount = (value: number) => (toCents(value) / 100).toFixed(2);
 
+const COST_FROM: Record<string, string> = {
+  listing: "eBay listing",
+  manual: "Typed in",
+  item: "Older stock item",
+};
+
 export async function GET(request: NextRequest) {
   try {
     return await buildExport(request);
@@ -82,8 +88,10 @@ async function buildExport(request: NextRequest) {
           "Fees",
           "Postage paid",
           "Item cost",
+          "Item cost from",
           "Profit",
           "eBay order",
+          "eBay item",
           "Notes",
         ],
         rows.map((s) => [
@@ -96,8 +104,10 @@ async function buildExport(request: NextRequest) {
           amount(s.fees),
           amount(s.shipping_cost),
           amount(s.cost_of_goods),
+          COST_FROM[s.cost_source ?? ""] ?? (toCents(s.cost_of_goods) ? "Typed in" : "Not known"),
           (saleProfitCents(s) / 100).toFixed(2),
           s.ebay_order_id,
+          s.ebay_item_id,
           s.notes,
         ]),
       );
@@ -144,6 +154,32 @@ async function buildExport(request: NextRequest) {
       );
       break;
     }
+    case "listings": {
+      const [rows, active] = await Promise.all([
+        fetchAll((from, to) =>
+          ctx.supabase.from("ebay_listing_cost_status").select("*").order("created_at").range(from, to),
+        ),
+        fetchAll((from, to) => ctx.supabase.from("ebay_listings").select("item_id").range(from, to)),
+      ]);
+      const listed = new Set(active.map((l) => l.item_id));
+      csv = toCsv(
+        ["eBay item", "Title", "Status", "Quantity", "Sold", "Left", "Cost", "Cost of what's left", "Bought on", "Bought from", "Notes"],
+        rows.map((c) => [
+          c.ebay_item_id,
+          c.title,
+          listed.has(c.ebay_item_id) ? "Listed" : "Ended",
+          c.quantity,
+          c.units_sold ?? 0,
+          c.units_left ?? 0,
+          amount(c.cost),
+          ((c.cents_left ?? 0) / 100).toFixed(2),
+          c.purchased_on,
+          c.purchase_source || c.purchase_description,
+          c.purchase_notes,
+        ]),
+      );
+      break;
+    }
     case "stock": {
       const rows = await fetchAll((from, to) =>
         ctx.supabase
@@ -170,7 +206,7 @@ async function buildExport(request: NextRequest) {
   }
 
   const suffix =
-    type === "stock"
+    type === "stock" || type === "listings"
       ? ctx.today
       : period.key === "all"
         ? "all-time"
