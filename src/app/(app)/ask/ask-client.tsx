@@ -124,7 +124,7 @@ export function AskClient({ currency }: { currency: string }) {
       </div>
 
       <form
-        className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] flex items-end gap-2 md:bottom-4"
+        className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] -mx-4 flex items-end gap-2 bg-bg/90 px-4 py-2 backdrop-blur md:bottom-0"
         onSubmit={(e) => {
           e.preventDefault();
           void send(text);

@@ -21,7 +21,7 @@ export default function AnalyzePage() {
 }
 
 async function Analyze() {
-  if (!features().analyze) notFound();
   const ctx = await getContext();
+  if (!features().analyze) notFound();
   return <AnalyzeClient currency={ctx.currency} />;
 }
