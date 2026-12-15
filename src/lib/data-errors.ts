@@ -17,10 +17,12 @@ export function explainDataError(error: DataError): DataErrorExplanation {
 
   if (
     code === "PGRST205" ||
+    code === "PGRST204" ||
     code === "PGRST202" ||
     code === "42P01" ||
+    code === "42703" ||
     code === "42883" ||
-    /could not find the (table|function)|does not exist/i.test(message)
+    /could not find the (table|function|'[^']+' column)|does not exist/i.test(message)
   ) {
     return {
       kind: "missing",

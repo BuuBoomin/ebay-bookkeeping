@@ -1,14 +1,26 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/database.types";
 import { explainDataError } from "@/lib/data-errors";
-import { EbayApiError, getOrdersPage } from "./api";
-import { ebayConfig, type EbayConfig } from "./config";
+import {
+  createSigningKey,
+  EbayApiError,
+  getEbayUser,
+  getOrdersPage,
+  getPostageLabelsPage,
+  isPermissionError,
+  isSignatureError,
+} from "./api";
+import { ebayConfig, type EbayConfig, grantedScopes, hasPostageAccess } from "./config";
 import { decryptToken, encryptToken } from "./crypto";
-import { EbayAuthError, refreshAccessToken } from "./oauth";
+import { applicationToken, EbayAuthError, refreshAccessToken } from "./oauth";
 import { orderToSales, type ImportRow } from "./orders";
+import { type LabelRow, transactionToLabel } from "./postage";
+import type { SigningKey } from "./signature";
 
 type FetchLike = typeof fetch;
 type Connection = Database["public"]["Tables"]["ebay_connections"]["Row"];
+type ConnectionUpdate = Database["public"]["Tables"]["ebay_connections"]["Update"];
+type Save = (values: ConnectionUpdate) => PromiseLike<{ error: { message: string; code?: string } | null }>;
 
 export type SyncOutcome =
   | { status: "not-configured" }
@@ -56,6 +68,8 @@ const BACKFILL_CHUNK_MS = 30 * DAY;
 const MAX_HISTORY_MS = 729 * DAY;
 /** Look back a little further than the last check, in case eBay's clock lags. */
 const OVERLAP_MS = 15 * MINUTE;
+/** Postage label records can show up a little after their date, so look back further. */
+const POSTAGE_OVERLAP_MS = 3 * DAY;
 
 /**
  * Where the first import starts: the beginning of last tax year, so this
@@ -115,23 +129,24 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
     .select("user_id");
   if (!claimed?.length) return { status: "busy" };
 
-  const save = (values: Database["public"]["Tables"]["ebay_connections"]["Update"]) =>
-    supabase.from("ebay_connections").update(values).eq("user_id", userId);
+  const save: Save = (values) => supabase.from("ebay_connections").update(values).eq("user_id", userId);
 
   try {
     let token = await accessTokenFor(conn, config, fetchImpl, save);
     let refreshed = false;
     // If eBay turns down a token that should still be good, get a new one once.
-    const ordersPage = async (filter: string, offset: number) => {
+    const withToken = async <T>(call: (accessToken: string) => Promise<T>): Promise<T> => {
       try {
-        return await getOrdersPage(config, token, filter, offset, fetchImpl);
+        return await call(token);
       } catch (err) {
         if (!(err instanceof EbayApiError && err.status === 401) || refreshed) throw err;
         refreshed = true;
         token = await accessTokenFor(conn, config, fetchImpl, save, true);
-        return getOrdersPage(config, token, filter, offset, fetchImpl);
+        return call(token);
       }
     };
+    const ordersPage = (filter: string, offset: number) =>
+      withToken((accessToken) => getOrdersPage(config, accessToken, filter, offset, fetchImpl));
     let added = 0;
     let updated = 0;
     let currency = conn.currency;
@@ -160,12 +175,12 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
 
     let more = false;
     let syncedThrough = conn.synced_through ? new Date(conn.synced_through) : null;
+    const from = conn.backfill_from
+      ? new Date(conn.backfill_from)
+      : firstImportFrom(now, ctx.timeZone, ctx.taxYearStartMonth);
 
     if (!syncedThrough) {
       // First import: orders created since the start of last tax year, a month at a time.
-      const from = conn.backfill_from
-        ? new Date(conn.backfill_from)
-        : firstImportFrom(now, ctx.timeZone, ctx.taxYearStartMonth);
       const backfillStartedAt = conn.backfill_started_at ? new Date(conn.backfill_started_at) : now;
       if (!conn.backfill_from || !conn.backfill_started_at) {
         await save({ backfill_from: iso(from), backfill_started_at: iso(backfillStartedAt) });
@@ -199,6 +214,23 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
       more = true;
     }
 
+    // Postage labels bought on eBay, once the orders are in.
+    if (syncedThrough && !more && hasPostageAccess(conn.scopes)) {
+      if (outOfTime()) {
+        more = true;
+      } else {
+        try {
+          const postage = await syncPostage({ conn, config, ctx, now, from, fetchImpl, withToken, save, outOfTime });
+          updated += postage.updated;
+          more = postage.more;
+        } catch (err) {
+          if (err instanceof EbayAuthError && err.code === "invalid_grant") throw err;
+          // Orders still came in: note the problem for Settings and carry on.
+          await save({ postage_error: describePostageError(err) });
+        }
+      }
+    }
+
     const lastSyncedAt = iso(now);
     await save({
       synced_through: syncedThrough ? iso(syncedThrough) : null,
@@ -221,7 +253,7 @@ async function accessTokenFor(
   conn: Connection,
   config: EbayConfig,
   fetchImpl: FetchLike,
-  save: (values: Database["public"]["Tables"]["ebay_connections"]["Update"]) => PromiseLike<unknown>,
+  save: Save,
   forceRefresh = false,
 ): Promise<string> {
   const current = decryptToken(conn.access_token, config.clientSecret);
@@ -233,10 +265,141 @@ async function accessTokenFor(
     // Usually the Cert ID changed, so the saved sign-in can't be read.
     throw new EbayAuthError("eBay needs you to sign in again.", "invalid_grant");
   }
-  const tokens = await refreshAccessToken(config, refreshToken, fetchImpl);
+  const tokens = await refreshAccessToken(config, refreshToken, fetchImpl, grantedScopes(conn.scopes));
   await save({
     access_token: encryptToken(tokens.accessToken, config.clientSecret),
     access_token_expires_at: tokens.accessTokenExpiresAt.toISOString(),
   });
   return tokens.accessToken;
+}
+
+function describePostageError(err: unknown): string {
+  if (isPermissionError(err)) {
+    return "eBay hasn't let the site see postage charges. Tap Connect eBay again and agree to it.";
+  }
+  return err instanceof Error ? err.message : "Something went wrong getting postage costs from eBay.";
+}
+
+/**
+ * Fetches postage label charges (and refunds for cancelled labels) since the
+ * last check and sets "Postage paid" on the sales they're for. Returns how
+ * many sales changed, and whether it stopped early to keep the page quick.
+ */
+async function syncPostage({
+  conn,
+  config,
+  ctx,
+  now,
+  from,
+  fetchImpl,
+  withToken,
+  save,
+  outOfTime,
+}: {
+  conn: Connection;
+  config: EbayConfig;
+  ctx: SyncContext;
+  now: Date;
+  /** Where the first import of orders started. */
+  from: Date;
+  fetchImpl: FetchLike;
+  withToken: <T>(call: (accessToken: string) => Promise<T>) => Promise<T>;
+  save: Save;
+  outOfTime: () => boolean;
+}): Promise<{ updated: number; more: boolean }> {
+  // eBay's money records are kept per eBay site, so say which one.
+  let marketplaceId = conn.marketplace_id;
+  if (!marketplaceId) {
+    const user = await withToken((t) => getEbayUser(config, t, fetchImpl)).catch(() => null);
+    marketplaceId = user?.marketplaceId ?? null;
+    if (marketplaceId) await save({ marketplace_id: marketplaceId });
+  }
+
+  const start = conn.postage_synced_through
+    ? new Date(new Date(conn.postage_synced_through).getTime() - POSTAGE_OVERLAP_MS)
+    : from;
+
+  // Sign only if eBay has asked for it (sellers registered in the UK or EU).
+  let signingKey = conn.sign_finances ? await signingKeyFor(conn, config, fetchImpl, save) : null;
+  let triedSigning = false;
+  const labelsPage = async (offset: number) => {
+    const get = () =>
+      withToken((t) =>
+        getPostageLabelsPage(
+          config,
+          t,
+          { from: start, to: now, offset, marketplaceId, signingKey },
+          fetchImpl,
+        ),
+      );
+    try {
+      return await get();
+    } catch (err) {
+      if (!isSignatureError(err) || triedSigning) throw err;
+      triedSigning = true;
+      // A key that's already in use but turned down gets replaced.
+      signingKey = await signingKeyFor(conn, config, fetchImpl, save, Boolean(signingKey));
+      if (!conn.sign_finances) await save({ sign_finances: true });
+      return get();
+    }
+  };
+
+  let updated = 0;
+  let through: Date | null = now;
+  for (let offset = 0; ; ) {
+    const page = await labelsPage(offset);
+    const labels = page.transactions
+      .map(transactionToLabel)
+      .filter((row): row is LabelRow => row !== null);
+    // Saved even when empty, so sales that just came in pick up labels saved earlier.
+    const { data, error } = await ctx.supabase.rpc("ebay_save_postage", { p_labels: labels });
+    if (error) throw new Error(explainDataError(error).title);
+    updated += data?.[0]?.updated ?? 0;
+
+    offset += page.transactions.length;
+    if (page.transactions.length === 0 || offset >= page.total) break;
+    if (outOfTime()) {
+      // Carry on from the last record next time, if eBay sent them oldest first.
+      const dates = page.transactions.map((t) => t.transactionDate ?? "");
+      const inOrder = dates.every((d, i) => d && (i === 0 || d >= dates[i - 1]));
+      through = inOrder ? new Date(dates[dates.length - 1]) : null;
+      await save({
+        postage_synced_through: through ? iso(through) : conn.postage_synced_through,
+        postage_error: null,
+      });
+      return { updated, more: true };
+    }
+  }
+  await save({ postage_synced_through: iso(now), postage_error: null });
+  return { updated, more: false };
+}
+
+/**
+ * The site's key for signing requests, made with eBay's Key Management API
+ * the first time eBay asks for a signature, then saved (encrypted).
+ */
+async function signingKeyFor(
+  conn: Connection,
+  config: EbayConfig,
+  fetchImpl: FetchLike,
+  save: Save,
+  replace = false,
+): Promise<SigningKey> {
+  const privateKey = decryptToken(conn.signing_private_key, config.clientSecret);
+  const expires = conn.signing_key_expires_at
+    ? new Date(conn.signing_key_expires_at).getTime()
+    : Number.POSITIVE_INFINITY;
+  if (!replace && privateKey && conn.signing_jwe && expires - Date.now() > DAY) {
+    return { jwe: conn.signing_jwe, privateKey };
+  }
+  const app = await applicationToken(config, fetchImpl);
+  const key = await createSigningKey(config, app.accessToken, fetchImpl);
+  const { error } = await save({
+    signing_key_id: key.id,
+    signing_private_key: encryptToken(key.privateKey, config.clientSecret),
+    signing_jwe: key.jwe,
+    signing_key_expires_at: key.expiresAt?.toISOString() ?? null,
+  });
+  if (error) throw new Error(explainDataError(error).title);
+  return { jwe: key.jwe, privateKey: key.privateKey };
 }

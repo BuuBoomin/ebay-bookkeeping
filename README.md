@@ -98,15 +98,23 @@ with Copy buttons. In short:
    `EBAY_RU_NAME`, then redeploy.
 5. Back on the site, tap **Connect eBay**.
 
-The site can only read your orders; it can't change anything on eBay. Your
-sales from the start of last tax year come in first, then new sales, refunds and
-fees whenever you open Overview or Sales. Your own changes to an imported sale
-(title, postage you paid, the stock item it was) are kept. Fill in what each
-item cost you by linking imported sales to your stock: they're marked
+The site can only read your orders and payments; it can't change anything on
+eBay. Your sales from the start of last tax year come in first, then new sales,
+refunds and fees whenever you open Overview or Sales. **Postage paid** fills in
+from the postage labels you buy on eBay. Your own changes to an imported sale
+(title, the stock item it was, notes) are kept, and so is postage paid you
+change, unless eBay's label charges for that sale change. Fill in what each item
+cost you by linking imported sales to your stock: they're marked
 **No item cost** until you do.
 
-If you set up the database before eBay support was added, run the setup script
-again first (Settings won't lose anything): `/setup-check/script` on your site.
+If you set up the database before eBay support (or postage costs) was added, run
+the setup script again first (it won't lose anything): `/setup-check/script` on
+your site. If you connected eBay before postage costs were added, Settings asks
+you to reconnect once so eBay lets the site see postage label payments.
+
+eBay asks for signed requests to payment records for sellers registered in the
+UK or EU. The site tries without first; if eBay asks, it makes a signing key with
+eBay's Key Management API (stored encrypted) and signs from then on.
 
 ---
 
@@ -195,15 +203,20 @@ src/components/        Shared UI: navigation, form fields, receipt uploader
   figures (price, postage charged, fees, refunds) and leaves your own fields
   alone. Fees and order-wide discounts are split across lines in proportion,
   in whole cents. Unpaid orders are skipped; cancelled ones count as refunded.
-- eBay tokens are encrypted (AES-256-GCM, key derived from the Cert ID) before
-  they're stored.
+- Postage labels come from eBay's Finances API (`SHIPPING_LABEL` records) into
+  `ebay_postage_labels`. `ebay_save_postage` adds up each order's charges minus
+  refunds for cancelled labels, splits it across the order's lines by what each
+  sold for, and sets postage paid only when eBay's figure is new or has changed
+  (`sales.postage_from_ebay` remembers the last one).
+- eBay tokens (and the signing key, if eBay asks for one) are encrypted
+  (AES-256-GCM, key derived from the Cert ID) before they're stored.
 
 ---
 
 ## Roadmap
 
 1. ~~Connect eBay~~ (done).
-2. **Postage labels bought on eBay** and payouts, from eBay's Finances API.
+2. ~~Postage labels bought on eBay~~ (done). **Payouts**, from the same Finances API.
 3. **Background sync** every few minutes, even with the site closed.
 4. **CSV import** of older sales from eBay Seller Hub reports.
 5. **Notifications** when something sells.

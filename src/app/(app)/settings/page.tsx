@@ -7,7 +7,7 @@ import { DataErrorNotice } from "@/components/data-error-notice";
 import { EbaySync } from "@/components/ebay-sync";
 import { LoadingForm, PageHeader } from "@/components/ui";
 import { disconnectEbay } from "@/lib/ebay/actions";
-import { readEbaySettings } from "@/lib/ebay/config";
+import { hasPostageAccess, readEbaySettings } from "@/lib/ebay/config";
 import { CONNECT_RESULTS, isConnectResult } from "@/lib/ebay/connect-results";
 import { allPeriods } from "@/lib/periods";
 import { getContext, type PageContext } from "@/lib/session";
@@ -194,7 +194,7 @@ async function EbaySection({
   const { data: conn, error } = await ctx.supabase
     .from("ebay_connections")
     .select(
-      "ebay_username, environment, last_synced_at, synced_through, backfill_from, needs_reconnect, last_error, currency",
+      "ebay_username, environment, last_synced_at, synced_through, backfill_from, needs_reconnect, last_error, currency, scopes, postage_error",
     )
     .maybeSingle();
   if (error) return <DataErrorNotice error={error} />;
@@ -204,9 +204,9 @@ async function EbaySection({
       <>
         {noticeBox}
         <p className="mb-3 text-sm text-muted">
-          Sign in to eBay and agree to let this site read your orders. It can&rsquo;t change
-          anything on eBay. Your sales from the start of last tax year come in first, then new ones
-          whenever you open the site.
+          Sign in to eBay and agree to let this site read your orders, and the payments for postage
+          labels you buy on eBay. It only reads: it can&rsquo;t change anything on eBay. Your sales
+          from the start of last tax year come in first, then new ones whenever you open the site.
         </p>
         {settings.problems.map((problem) => (
           <p key={problem} className="mb-3 text-sm text-negative">
@@ -255,12 +255,33 @@ async function EbaySection({
           Change the currency under Preferences so the amounts read right.
         </p>
       ) : null}
+      {!hasPostageAccess(conn.scopes) ? (
+        <div className="mb-3 rounded-xl border border-line bg-surface-2 px-3 py-3 text-sm">
+          <p className="font-medium">New: postage costs from eBay</p>
+          <p className="mt-1 text-muted">
+            The site can fill in <strong className="text-fg">Postage paid</strong> on each sale
+            you bought a postage label for on eBay. Tap the button and agree on eBay&rsquo;s page:
+            it asks to see your payments too, which the site only reads.
+          </p>
+          <a href="/marketplace/connect" className="btn btn-primary mt-3">
+            Reconnect eBay
+          </a>
+        </div>
+      ) : conn.postage_error ? (
+        <p className="mb-3 rounded-xl border border-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
+          Postage costs: {conn.postage_error}
+        </p>
+      ) : null}
       <p className="mb-4 text-[13px] text-muted">
         {conn.backfill_from
           ? `Brings in sales from ${ctx.fmt.date(conn.backfill_from.slice(0, 10))} onwards. `
           : ""}
-        New sales, refunds and eBay&rsquo;s fees come in whenever you open Overview or Sales. Your
-        own changes to a sale (title, postage you paid, stock item) are kept.
+        {hasPostageAccess(conn.scopes)
+          ? "New sales, refunds, eBay’s fees and the postage labels you buy on eBay"
+          : "New sales, refunds and eBay’s fees"}{" "}
+        come in whenever you open Overview or Sales. Your own changes to a sale (title, stock item,
+        notes) are kept, and so is postage paid you change, unless eBay&rsquo;s label charges for
+        it change.
       </p>
       <div className="flex flex-wrap gap-2">
         {conn.needs_reconnect ? (

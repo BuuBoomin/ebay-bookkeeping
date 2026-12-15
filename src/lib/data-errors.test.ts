@@ -7,6 +7,9 @@ describe("explainDataError", () => {
       { code: "PGRST202", message: "Could not find the function public.period_summary(p_end, p_start) in the schema cache" },
       { code: "PGRST205", message: "Could not find the table 'public.sales' in the schema cache" },
       { code: "42P01", message: 'relation "public.sales" does not exist' },
+      // A table from an older setup script that's missing a newer column.
+      { code: "PGRST204", message: "Could not find the 'scopes' column of 'ebay_connections' in the schema cache" },
+      { code: "42703", message: 'column ebay_connections.scopes does not exist' },
     ]) {
       expect(explainDataError(e)).toMatchObject({ title: "Your database isn't set up yet", showSetupScript: true });
     }

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { decryptToken, encryptToken } from "./crypto";
-import { deletionVerificationToken, ebaySettingsSummary, readEbaySettings } from "./config";
-import { authorizeUrl, exchangeCode, refreshAccessToken } from "./oauth";
+import {
+  deletionVerificationToken,
+  EBAY_SCOPES,
+  ebaySettingsSummary,
+  grantedScopes,
+  ORIGINAL_SCOPES,
+  readEbaySettings,
+} from "./config";
+import { applicationToken, authorizeUrl, exchangeCode, refreshAccessToken } from "./oauth";
 
 const good = {
   EBAY_CLIENT_ID: "JaneDoe-ResaleLe-PRD-a1b2c3d4e-5f6a7b8c",
@@ -100,9 +107,33 @@ describe("OAuth", () => {
     expect(url.searchParams.get("response_type")).toBe("code");
     expect(url.searchParams.get("state")).toBe("state123");
     expect(url.searchParams.get("scope")).toBe(
-      "https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly https://api.ebay.com/oauth/api_scope/commerce.identity.readonly",
+      "https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly https://api.ebay.com/oauth/api_scope/commerce.identity.readonly https://api.ebay.com/oauth/api_scope/sell.finances",
     );
     expect(url.search).toContain("%20");
+  });
+
+  it("refreshes with the permissions the seller agreed to", async () => {
+    const asked: string[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      asked.push(new URLSearchParams(String(init.body)).get("scope") ?? "");
+      return new Response(JSON.stringify({ access_token: "a", expires_in: 7200 }));
+    }) as unknown as typeof fetch;
+    // Connected before postage costs: only the original two.
+    await refreshAccessToken(config, "r", fetchImpl, grantedScopes(null));
+    await refreshAccessToken(config, "r", fetchImpl, grantedScopes(EBAY_SCOPES.join(" ")));
+    expect(asked[0]).toBe(ORIGINAL_SCOPES.join(" "));
+    expect(asked[1]).toContain("sell.finances");
+  });
+
+  it("gets an app token for the signing key", async () => {
+    let body = "";
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      body = String(init.body);
+      return new Response(JSON.stringify({ access_token: "app", expires_in: 7200 }));
+    }) as unknown as typeof fetch;
+    await expect(applicationToken(config, fetchImpl)).resolves.toMatchObject({ accessToken: "app" });
+    expect(new URLSearchParams(body).get("grant_type")).toBe("client_credentials");
+    expect(new URLSearchParams(body).get("scope")).toBe("https://api.ebay.com/oauth/api_scope");
   });
 
   it("exchanges the code with the app's keys", async () => {

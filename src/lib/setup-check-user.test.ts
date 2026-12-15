@@ -3,11 +3,19 @@ import { runSignedInChecks } from "./setup-check-user";
 
 type Result = { data: unknown; error: { message: string; code?: string } | null };
 
-function fakeClient(opts: { table?: Result; rpc?: Result; upload?: Result; remove?: Result }) {
+function fakeClient(opts: {
+  table?: Result;
+  tables?: Record<string, Result>;
+  rpc?: Result;
+  upload?: Result;
+  remove?: Result;
+}) {
   const ok: Result = { data: [], error: null };
   const removed: string[][] = [];
   const client = {
-    from: () => ({ select: () => ({ limit: async () => opts.table ?? ok }) }),
+    from: (name: string) => ({
+      select: () => ({ limit: async () => opts.tables?.[name] ?? opts.table ?? ok }),
+    }),
     rpc: () => ({ single: async () => opts.rpc ?? { data: {}, error: null } }),
     storage: {
       from: () => ({
@@ -48,6 +56,20 @@ describe("runSignedInChecks", () => {
     expect(checks[1].detail).toMatch(/reports are missing/);
     expect(checks[2].detail).toMatch(/bucket is missing/);
     for (const c of checks) expect(c.detail).toMatch(/setup script/);
+  });
+
+  it("spots a database set up before postage costs were added", async () => {
+    const { client } = fakeClient({
+      tables: {
+        ebay_postage_labels: {
+          data: null,
+          error: { code: "PGRST205", message: "Could not find the table 'public.ebay_postage_labels'" },
+        },
+      },
+    });
+    const checks = await runSignedInChecks(client, "user-1");
+    expect(checks[0]).toMatchObject({ title: "Your data tables", status: "fail" });
+    expect(checks[0].detail).toMatch(/setup script/);
   });
 
   it("spots missing permissions", async () => {

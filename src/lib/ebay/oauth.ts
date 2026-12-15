@@ -1,4 +1,4 @@
-import { EBAY_SCOPES, type EbayConfig } from "./config";
+import { APP_SCOPE, EBAY_SCOPES, type EbayConfig } from "./config";
 
 type FetchLike = typeof fetch;
 
@@ -48,17 +48,26 @@ export function exchangeCode(config: EbayConfig, code: string, fetchImpl: FetchL
   );
 }
 
-/** Get a fresh access token (they last two hours) with the long-lived refresh token. */
+/**
+ * Get a fresh access token (they last two hours) with the long-lived refresh
+ * token. `scopes` must be ones the seller agreed to: asking for more fails.
+ */
 export function refreshAccessToken(
   config: EbayConfig,
   refreshToken: string,
   fetchImpl: FetchLike = fetch,
+  scopes: string[] = EBAY_SCOPES,
 ) {
   return tokenRequest(
     config,
-    { grant_type: "refresh_token", refresh_token: refreshToken, scope: EBAY_SCOPES.join(" ") },
+    { grant_type: "refresh_token", refresh_token: refreshToken, scope: scopes.join(" ") },
     fetchImpl,
   );
+}
+
+/** A token for the site itself rather than a seller, used to make its signing key. */
+export function applicationToken(config: EbayConfig, fetchImpl: FetchLike = fetch) {
+  return tokenRequest(config, { grant_type: "client_credentials", scope: APP_SCOPE }, fetchImpl);
 }
 
 async function tokenRequest(
@@ -122,7 +131,7 @@ export function describeTokenError(code: string, description: string, grantType?
         ? "eBay needs you to sign in again (access expires after 18 months, or ends if you remove it in your eBay account)."
         : "That eBay sign-in has expired or was already used. Try connecting again.";
     case "invalid_scope":
-      return "Your eBay keyset isn't allowed to read orders. Check the keyset's OAuth scopes in the eBay developer portal.";
+      return "Your eBay keyset isn't allowed one of the things the site asks for (orders, your username, or payments for postage costs). Check the keyset's OAuth scopes in the eBay developer portal.";
     case "invalid_request":
       return /redirect/i.test(description)
         ? "eBay didn't recognise EBAY_RU_NAME. Copy the RuName again from the User Tokens page in the eBay developer portal."

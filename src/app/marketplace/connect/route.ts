@@ -7,7 +7,8 @@ import { originFromHeaders } from "@/lib/site-url";
 
 const STATE_COOKIE = "ebay_connect_state";
 
-// Sends you to eBay to sign in and agree to let this site read your orders.
+// Sends you to eBay to sign in and agree to let this site read your orders
+// and postage label payments.
 export async function GET(request: NextRequest) {
   await getSession();
   const origin = originFromHeaders(request.headers);

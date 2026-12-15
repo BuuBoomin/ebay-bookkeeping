@@ -87,4 +87,64 @@ begin
   if (select count(*) from public.sales where ebay_line_item_id = 'L1') <> 1 then raise exception 'A sees B lines'; end if;
   raise notice 'OK: eBay imports are kept apart per user';
 end $$;
+
+-- Postage labels from eBay fill in "Postage paid", split across an order's lines.
+do $$
+declare r record;
+begin
+  perform public.ebay_import_sales('[
+    {"ebay_order_id":"P1","ebay_line_item_id":"PL1","sold_on":"2026-12-10","title":"Two things","sale_price":30,"shipping_charged":5,"fees":0,"refunded":0},
+    {"ebay_order_id":"P1","ebay_line_item_id":"PL2","sold_on":"2026-12-10","title":"Two things","sale_price":15,"shipping_charged":0,"fees":0,"refunded":0},
+    {"ebay_order_id":"P2","ebay_line_item_id":"PL3","sold_on":"2026-12-11","title":"Hand posted","sale_price":20,"shipping_charged":0,"fees":0,"refunded":0}
+  ]'::jsonb);
+  update public.sales set shipping_cost = 7.25 where ebay_line_item_id = 'PL3';
+
+  select * into r from public.ebay_save_postage('[
+    {"label_key":"T1:DEBIT:2026-12-11T01:00:00Z","transaction_id":"T1","ebay_order_id":"P1","amount":10.01,"transacted_at":"2026-12-11T01:00:00Z","memo":"Label"},
+    {"label_key":"T1:DEBIT:2026-12-11T01:00:00Z","transaction_id":"T1","ebay_order_id":"P1","amount":10.01,"transacted_at":"2026-12-11T01:00:00Z","memo":"Label"},
+    {"label_key":"T9:DEBIT:2026-12-11T02:00:00Z","transaction_id":"T9","ebay_order_id":"NOT-IMPORTED","amount":4,"transacted_at":"2026-12-11T02:00:00Z"},
+    {"label_key":"T2:DEBIT:2026-12-12T01:00:00Z","transaction_id":"T2","ebay_order_id":"P2","amount":6,"transacted_at":"2026-12-12T01:00:00Z"},
+    {"label_key":"T2:CREDIT:2026-12-12T03:00:00Z","transaction_id":"T2","ebay_order_id":"P2","amount":-6,"transacted_at":"2026-12-12T03:00:00Z"}
+  ]'::jsonb);
+  if r.saved <> 4 or r.updated <> 2 then raise exception 'first postage: % saved, % updated', r.saved, r.updated; end if;
+  -- $10.01 split 35:15 → 7.00 and 3.00, the leftover cent on the first line.
+  if (select shipping_cost from public.sales where ebay_line_item_id = 'PL1') <> 7.01
+    or (select shipping_cost from public.sales where ebay_line_item_id = 'PL2') <> 3.00 then
+    raise exception 'postage split wrong: %', (select json_agg(row(ebay_line_item_id, shipping_cost)) from public.sales where ebay_order_id = 'P1');
+  end if;
+  -- A label cancelled before it was used leaves the hand-entered figure.
+  if (select shipping_cost from public.sales where ebay_line_item_id = 'PL3') <> 7.25 then
+    raise exception 'cancelled label overwrote postage';
+  end if;
+
+  -- Your own change stays while eBay's figure is unchanged...
+  update public.sales set shipping_cost = 12 where ebay_line_item_id = 'PL1';
+  select * into r from public.ebay_save_postage('[{"label_key":"T1:DEBIT:2026-12-11T01:00:00Z","transaction_id":"T1","ebay_order_id":"P1","amount":10.01,"transacted_at":"2026-12-11T01:00:00Z","memo":"Label"}]'::jsonb);
+  if r.saved <> 0 or r.updated <> 0 then raise exception 'unchanged postage: % saved, % updated', r.saved, r.updated; end if;
+  if (select shipping_cost from public.sales where ebay_line_item_id = 'PL1') <> 12 then raise exception 'own postage edit lost'; end if;
+
+  -- ...and eBay's figure wins again when it changes (a second label).
+  select * into r from public.ebay_save_postage('[{"label_key":"T3:DEBIT:2026-12-13T01:00:00Z","transaction_id":"T3","ebay_order_id":"P1","amount":5,"transacted_at":"2026-12-13T01:00:00Z"}]'::jsonb);
+  if r.saved <> 1 or r.updated <> 2 then raise exception 'second label: % saved, % updated', r.saved, r.updated; end if;
+  if (select sum(shipping_cost) from public.sales where ebay_order_id = 'P1') <> 15.01 then raise exception 'second label total wrong'; end if;
+
+  -- A sale imported after its label picks the label up.
+  perform public.ebay_import_sales('[{"ebay_order_id":"NOT-IMPORTED","ebay_line_item_id":"PL9","sold_on":"2026-12-11","title":"Late","sale_price":9,"shipping_charged":0,"fees":0,"refunded":0}]'::jsonb);
+  select * into r from public.ebay_save_postage();
+  if r.updated <> 1 or (select shipping_cost from public.sales where ebay_line_item_id = 'PL9') <> 4 then
+    raise exception 'late sale postage: % updated', r.updated;
+  end if;
+  raise notice 'OK: eBay postage labels fill in postage paid and keep your changes';
+end $$;
+
+-- B can't see A's labels or change A's sales with them.
+select set_config('request.jwt.claims','{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
+do $$
+declare r record;
+begin
+  if (select count(*) from public.ebay_postage_labels) <> 0 then raise exception 'B sees A labels'; end if;
+  select * into r from public.ebay_save_postage('[{"label_key":"X:DEBIT:2026-12-13T01:00:00Z","transaction_id":"X","ebay_order_id":"P1","amount":99,"transacted_at":"2026-12-13T01:00:00Z"}]'::jsonb);
+  if r.updated <> 0 then raise exception 'B changed A sales'; end if;
+  raise notice 'OK: eBay postage labels are kept apart per user';
+end $$;
 rollback;

@@ -37,9 +37,18 @@ export type Database = {
           environment: string;
           last_error: string | null;
           last_synced_at: string | null;
+          marketplace_id: string | null;
           needs_reconnect: boolean;
+          postage_error: string | null;
+          postage_synced_through: string | null;
           refresh_token: string;
           refresh_token_expires_at: string | null;
+          scopes: string | null;
+          sign_finances: boolean;
+          signing_jwe: string | null;
+          signing_key_expires_at: string | null;
+          signing_key_id: string | null;
+          signing_private_key: string | null;
           sync_started_at: string | null;
           synced_through: string | null;
           user_id: string;
@@ -58,9 +67,18 @@ export type Database = {
           environment?: string;
           last_error?: string | null;
           last_synced_at?: string | null;
+          marketplace_id?: string | null;
           needs_reconnect?: boolean;
+          postage_error?: string | null;
+          postage_synced_through?: string | null;
           refresh_token: string;
           refresh_token_expires_at?: string | null;
+          scopes?: string | null;
+          sign_finances?: boolean;
+          signing_jwe?: string | null;
+          signing_key_expires_at?: string | null;
+          signing_key_id?: string | null;
+          signing_private_key?: string | null;
           sync_started_at?: string | null;
           synced_through?: string | null;
           user_id?: string;
@@ -78,11 +96,51 @@ export type Database = {
           environment?: string;
           last_error?: string | null;
           last_synced_at?: string | null;
+          marketplace_id?: string | null;
           needs_reconnect?: boolean;
+          postage_error?: string | null;
+          postage_synced_through?: string | null;
           refresh_token?: string;
           refresh_token_expires_at?: string | null;
+          scopes?: string | null;
+          sign_finances?: boolean;
+          signing_jwe?: string | null;
+          signing_key_expires_at?: string | null;
+          signing_key_id?: string | null;
+          signing_private_key?: string | null;
           sync_started_at?: string | null;
           synced_through?: string | null;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      ebay_postage_labels: {
+        Row: {
+          amount: number;
+          ebay_order_id: string;
+          label_key: string;
+          memo: string | null;
+          transacted_at: string;
+          transaction_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          ebay_order_id: string;
+          label_key: string;
+          memo?: string | null;
+          transacted_at: string;
+          transaction_id: string;
+          user_id?: string;
+        };
+        Update: {
+          amount?: number;
+          ebay_order_id?: string;
+          label_key?: string;
+          memo?: string | null;
+          transacted_at?: string;
+          transaction_id?: string;
           user_id?: string;
         };
         Relationships: [];
@@ -211,10 +269,12 @@ export type Database = {
           ebay_item_id: string | null;
           ebay_line_item_id: string | null;
           ebay_order_id: string | null;
+          ebay_sandbox: boolean;
           fees: number;
           id: string;
           item_id: string | null;
           notes: string;
+          postage_from_ebay: number | null;
           refunded: number;
           sale_price: number;
           shipping_charged: number;
@@ -231,10 +291,12 @@ export type Database = {
           ebay_item_id?: string | null;
           ebay_line_item_id?: string | null;
           ebay_order_id?: string | null;
+          ebay_sandbox?: boolean;
           fees?: number;
           id?: string;
           item_id?: string | null;
           notes?: string;
+          postage_from_ebay?: number | null;
           refunded?: number;
           sale_price?: number;
           shipping_charged?: number;
@@ -250,10 +312,12 @@ export type Database = {
           ebay_item_id?: string | null;
           ebay_line_item_id?: string | null;
           ebay_order_id?: string | null;
+          ebay_sandbox?: boolean;
           fees?: number;
           id?: string;
           item_id?: string | null;
           notes?: string;
+          postage_from_ebay?: number | null;
           refunded?: number;
           sale_price?: number;
           shipping_charged?: number;
@@ -303,6 +367,13 @@ export type Database = {
         Args: { p_sales: Json };
         Returns: {
           added: number;
+          updated: number;
+        }[];
+      };
+      ebay_save_postage: {
+        Args: { p_labels?: Json };
+        Returns: {
+          saved: number;
           updated: number;
         }[];
       };

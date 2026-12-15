@@ -29,6 +29,8 @@ export type SaleFormValues = {
   notes: string;
   ebay_order_id?: string | null;
   ebay_item_id?: string | null;
+  /** What eBay's postage labels for this sale came to, when the site last set postage paid. */
+  postage_from_ebay?: number | null;
 };
 
 export type StockOption = { id: string; name: string; cost: number };
@@ -226,7 +228,16 @@ export function SaleForm({
             </>
           ) : null}
           . eBay keeps the date, price, postage charged, fees and refunds up to date; the title,
-          postage you paid, stock item and notes are yours to change.
+          stock item and notes are yours to change.{" "}
+          {sale.postage_from_ebay !== null && sale.postage_from_ebay !== undefined ? (
+            <>
+              Postage paid came from eBay: your postage labels for this sale cost{" "}
+              {formatMoney(toCents(sale.postage_from_ebay), currency)}. If you change it, your
+              figure stays unless eBay&rsquo;s label charges change.
+            </>
+          ) : (
+            <>Postage paid fills in by itself when you buy the postage label on eBay.</>
+          )}
         </p>
       ) : null}
 

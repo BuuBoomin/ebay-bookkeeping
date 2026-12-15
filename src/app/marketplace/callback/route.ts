@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
 import { explainDataError } from "@/lib/data-errors";
 import { getEbayUser } from "@/lib/ebay/api";
-import { ebayConfig } from "@/lib/ebay/config";
+import { EBAY_SCOPES, ebayConfig } from "@/lib/ebay/config";
 import { type ConnectResult, resultForAuthError } from "@/lib/ebay/connect-results";
 import { encryptToken } from "@/lib/ebay/crypto";
 import { EbayAuthError, exchangeCode } from "@/lib/ebay/oauth";
@@ -52,11 +52,12 @@ export async function GET(request: NextRequest) {
   const user = await getEbayUser(config, tokens.accessToken).catch(() => ({
     username: null,
     userId: null,
+    marketplaceId: null,
   }));
 
   const { data: existing, error: readError } = await supabase
     .from("ebay_connections")
-    .select("ebay_user_id, environment")
+    .select("ebay_user_id, ebay_username, marketplace_id, environment")
     .eq("user_id", userId)
     .maybeSingle();
   if (readError) {
@@ -71,8 +72,11 @@ export async function GET(request: NextRequest) {
   const { error } = await supabase.from("ebay_connections").upsert({
     user_id: userId,
     environment: config.environment,
-    ebay_user_id: user.userId,
-    ebay_username: user.username,
+    ebay_user_id: user.userId ?? (sameAccount ? existing.ebay_user_id : null),
+    ebay_username: user.username ?? (sameAccount ? existing.ebay_username : null),
+    marketplace_id: user.marketplaceId ?? (sameAccount ? existing.marketplace_id : null),
+    // What the seller just agreed to, so later token refreshes ask for the same.
+    scopes: EBAY_SCOPES.join(" "),
     refresh_token: encryptToken(tokens.refreshToken, config.clientSecret),
     refresh_token_expires_at: tokens.refreshTokenExpiresAt?.toISOString() ?? null,
     access_token: encryptToken(tokens.accessToken, config.clientSecret),
@@ -80,7 +84,10 @@ export async function GET(request: NextRequest) {
     connected_at: new Date().toISOString(),
     needs_reconnect: false,
     last_error: null,
+    postage_error: null,
     sync_started_at: null,
+    // Check eBay straight away, so anything the new permissions allow comes in.
+    last_synced_at: null,
     ...(sameAccount
       ? {}
       : {
@@ -88,8 +95,10 @@ export async function GET(request: NextRequest) {
           backfill_started_at: null,
           backfill_done_through: null,
           synced_through: null,
-          last_synced_at: null,
           currency: null,
+          postage_synced_through: null,
+          // A different seller may not need signed requests.
+          sign_finances: false,
         }),
   });
   if (error) {

@@ -14,11 +14,34 @@ export type EbayConfig = {
   hosts: { auth: string; api: string; apiz: string };
 };
 
-/** Read-only access to orders, plus the seller's eBay username. */
-export const EBAY_SCOPES = [
+export const FINANCES_SCOPE = "https://api.ebay.com/oauth/api_scope/sell.finances";
+
+/** What connections made before postage costs came in were allowed. */
+export const ORIGINAL_SCOPES = [
   "https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly",
   "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly",
 ];
+
+/**
+ * Read-only access to orders and the seller's eBay username, plus eBay's
+ * money records for postage label charges. (eBay has no read-only version of
+ * that last one; the site only ever reads.)
+ */
+export const EBAY_SCOPES = [...ORIGINAL_SCOPES, FINANCES_SCOPE];
+
+/** The permissions a saved connection was given. */
+export function grantedScopes(saved: string | null | undefined): string[] {
+  const scopes = (saved ?? "").split(/\s+/).filter(Boolean);
+  return scopes.length ? scopes : ORIGINAL_SCOPES;
+}
+
+/** Whether the seller has let the site read postage label charges. */
+export function hasPostageAccess(scopes: string | null | undefined): boolean {
+  return grantedScopes(scopes).includes(FINANCES_SCOPE);
+}
+
+/** The app-level permission used to make the site's signing key. */
+export const APP_SCOPE = "https://api.ebay.com/oauth/api_scope";
 
 const HOSTS: Record<EbayEnvironment, EbayConfig["hosts"]> = {
   production: {

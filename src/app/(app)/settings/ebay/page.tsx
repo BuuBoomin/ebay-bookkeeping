@@ -218,7 +218,7 @@ async function Guide() {
           </p>
         ) : settings.config ? (
           <>
-            <p>Sign in to eBay and agree to let this site read your orders.</p>
+            <p>Sign in to eBay and agree to let this site read your orders and postage label payments.</p>
             <a href="/marketplace/connect" className="btn btn-primary">
               Connect eBay
             </a>

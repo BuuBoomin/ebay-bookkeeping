@@ -13,7 +13,8 @@ export default function PrivacyPage() {
       <p className="mt-1">
         The records you enter (purchases, stock, sales, expenses and receipt photos) and, if you
         connect eBay, figures from your eBay orders: order and item numbers, item titles, sale dates
-        and amounts (price, postage, eBay fees and refunds). It does not keep buyers&rsquo; names,
+        and amounts (price, postage, eBay fees and refunds), and the cost of postage labels bought on
+        eBay for those orders. It does not keep buyers&rsquo; names,
         usernames, addresses, email addresses or phone numbers.
       </p>
 

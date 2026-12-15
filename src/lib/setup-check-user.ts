@@ -16,13 +16,19 @@ export async function runSignedInChecks(
   supabase: SupabaseClient<Database>,
   userId: string,
 ): Promise<Check[]> {
-  const [tables, reports, storage] = await Promise.all([
-    supabase.from("sales").select("id").limit(1),
+  const [tables, ebay, labels, reports, storage] = await Promise.all([
+    supabase.from("sales").select("id, postage_from_ebay").limit(1),
+    supabase.from("ebay_connections").select("user_id, scopes, signing_jwe").limit(1),
+    supabase.from("ebay_postage_labels").select("label_key").limit(1),
     supabase.rpc("period_summary").single(),
     checkReceiptStorage(supabase, userId),
   ]);
   return [
-    databaseCheck("Your data tables", "The tables that hold your records are missing.", tables.error),
+    databaseCheck(
+      "Your data tables",
+      "Some of the tables (or newer parts of them) that hold your records are missing.",
+      tables.error ?? ebay.error ?? labels.error,
+    ),
     databaseCheck("Reports", "The overview reports are missing.", reports.error),
     storage,
   ];
