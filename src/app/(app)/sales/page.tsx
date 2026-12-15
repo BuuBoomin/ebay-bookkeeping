@@ -38,9 +38,8 @@ async function SalesList({ searchParams }: Pick<PageProps<"/sales">, "searchPara
 
   let query = ctx.supabase
     .from("sales")
-    .select(
-      "id, sold_on, title, channel, item_id, sale_price, shipping_charged, refunded, fees, shipping_cost, cost_of_goods",
-    )
+    // Everything, so this still works on a database without the latest setup script.
+    .select("*")
     .order("sold_on", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(1000);
@@ -95,7 +94,7 @@ async function SalesList({ searchParams }: Pick<PageProps<"/sales">, "searchPara
                         <Badge tone="muted">Refund</Badge>
                       </>
                     ) : null}
-                    {!s.item_id && s.cost_of_goods === 0 ? (
+                    {!s.item_id && !s.cost_source && s.cost_of_goods === 0 ? (
                       <>
                         {" "}
                         <Badge tone="muted">No item cost</Badge>

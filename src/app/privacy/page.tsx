@@ -11,7 +11,7 @@ export default function PrivacyPage() {
 
       <h2 className="mt-6 font-semibold">What it keeps</h2>
       <p className="mt-1">
-        The records you enter (purchases, stock, sales, expenses and receipt photos) and, if you
+        The records you enter (purchases, what you paid for each eBay listing, sales, expenses and receipt photos) and, if you
         connect eBay, figures from your eBay orders: order and item numbers, item titles, sale dates
         and amounts (price, postage, eBay fees and refunds), and the cost of postage labels bought on
         eBay for those orders; and a copy of your active eBay listings (item numbers, titles, prices,

@@ -66,7 +66,7 @@ async function PurchasesList({ searchParams }: Pick<PageProps<"/purchases">, "se
       {purchases.length === 0 ? (
         <EmptyState
           title={`No purchases in ${period.label === "All time" ? "your books yet" : period.label}`}
-          body="Add stock you bought, from a single item to a whole box at a garage sale."
+          body="Record what you paid for things to resell, from a single item to a whole box at a garage sale. Or tap Add cost on a listing and it lands here."
           action={<AddButton href="/purchases/new" label="Add a purchase" />}
         />
       ) : (

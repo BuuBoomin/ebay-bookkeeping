@@ -1,17 +1,18 @@
 # Resale Ledger
 
-Bookkeeping for reselling: eBay sales, things you sell in person, the stock you
-buy, and running expenses. It works in a browser and on your iPhone's Home Screen
+Bookkeeping for reselling: eBay sales, things you sell in person, what you pay
+for the things you sell, and running expenses. It works in a browser and on your iPhone's Home Screen
 like an app.
 
 - **Sales:** sale price, postage charged, fees, postage paid, refunds and the
   profit on each sale.
 - **Purchases:** what you bought, where and for how much, with a photo of the
-  receipt. Split a bulk lot into individual items.
-- **Listings:** what you have for sale on eBay right now, with prices, watchers,
-  quantities left and, for auctions, bids and end dates.
-- **Stock** (under Listings): every item you have to sell, what it cost you, and
-  whether it's listed or sold. Selling an item marks it sold automatically.
+  receipt, and which eBay listings and sales its cost went to.
+- **Listings:** your stock. What you have for sale on eBay right now, with
+  prices, watchers, quantities and days listed. Tap **Add cost** on a listing
+  to record what you paid: it saves a purchase once, and when the item sells
+  the cost goes onto the sale by itself. Each listing shows an estimated
+  profit and ROI; estimates never go into your reports.
 - **Expenses:** mailers, fuel, subscriptions, with receipt photos.
 - **Overview:** profit for this month, last month, this tax year, last tax year
   or all time, plus a month-by-month breakdown.
@@ -104,10 +105,10 @@ The site can only read your orders, listings and payments; it can't change
 anything on eBay. Your sales from the start of last tax year come in first, then new sales,
 refunds and fees whenever you open Overview or Sales. **Postage paid** fills in
 from the postage labels you buy on eBay. Your own changes to an imported sale
-(title, the stock item it was, notes) are kept, and so is postage paid you
+(title, an item cost you typed in, notes) are kept, and so is postage paid you
 change, unless eBay's label charges for that sale change. Fill in what each item
-cost you by linking imported sales to your stock: they're marked
-**No item cost** until you do. The **Listings** tab shows your active eBay
+cost you with **Add cost** on Listings, before or after it sells: sales are
+marked **No item cost** until you do. The **Listings** tab shows your active eBay
 listings (from the eBay app, website or anywhere else), refreshed with each
 check; tap one to open it on eBay.
 
@@ -169,10 +170,17 @@ receipt uploads.
 
 - **Sales** = sale price + postage charged − refunds.
 - **Fees & postage** = selling fees + postage you paid.
-- **Profit** = sales − fees & postage − stock bought − expenses. This is money in
+- **Profit** = sales − fees & postage − purchases − expenses. This is money in
   minus money out for the period.
 - **Profit on items sold** = sales − fees & postage − what the sold items cost you
-  − expenses. It ignores stock you bought but haven't sold yet.
+  − expenses. It ignores what you bought but haven't sold yet.
+- A purchase is counted once, on the day you paid. Linking it to a listing only
+  moves its cost onto that listing's sales for **Profit on items sold**.
+- **Estimated profit** on Listings = asking price + postage the buyer pays −
+  eBay fees − postage − purchase cost − packaging − ads. Fees and postage come
+  from your last 90 days of eBay sales (with at least 3), or else eBay
+  Australia's standard 13.4% plus $0.30 an order. You can change them for
+  each listing. ROI = estimated profit ÷ purchase cost × 100.
 
 Talk to an accountant about which figure your tax return needs. The CSV exports
 include all the detail either way.
@@ -204,7 +212,7 @@ npm run dev               # http://localhost:3000
 ```
 supabase/migrations/   Database tables, security rules and report functions
 src/proxy.ts           Refreshes the login session; sends signed-out visitors to /login
-src/app/(app)/         Signed-in pages: overview, sales, purchases, listings, stock, expenses, settings
+src/app/(app)/         Signed-in pages: overview, sales, purchases, listings, expenses, settings
 src/app/export/        CSV downloads
 src/app/marketplace/   eBay sign-in (connect and the return from eBay)
 src/app/api/marketplace-account-deletion/  eBay's required account deletion notices
@@ -218,8 +226,18 @@ src/components/        Shared UI: navigation, form fields, receipt uploader
 - Every row belongs to one user; row level security stops anyone reading or
   changing another user's rows. Receipts live in a private storage bucket, one
   folder per user.
-- A sale linked to a stock item takes that item's cost, and marks it sold.
-  Deleting the sale puts the item back in stock. An item can only be sold once.
+- What you paid for an eBay listing lives in `ebay_listing_costs`, keyed by
+  eBay item ID, so it outlives the listing. It points at one purchase
+  (`on delete restrict`, so a linked purchase can't be deleted), and a
+  purchase can't be assigned more than its total. `ebay_apply_listing_costs`
+  shares the cost across the listing's sales in sale order, a unit at a time
+  in whole cents (5 for $100: each sale of one takes $20); fully refunded
+  sales give their unit back. It only fills sales whose cost came from a
+  listing or is empty: a cost typed in (`cost_source = 'manual'`) is kept
+  unless you choose to replace it. Imports call it, so background sync does
+  too.
+- Older sales linked to a stock item (from before Listings) take that item's
+  cost, and mark it sold. An item can only be sold once.
 - Money is stored as `numeric(12,2)` and added up in whole cents in TypeScript.
 - eBay orders come in through `ebay_import_sales`, one sale per order line,
   keyed by eBay's line item ID so nothing is counted twice. It updates eBay's

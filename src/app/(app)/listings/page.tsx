@@ -311,7 +311,7 @@ async function Listings({ searchParams }: Pick<PageProps<"/listings">, "searchPa
       {visible.length === 0 ? (
         search || filter.key !== "all" || age ? (
           <EmptyState
-            title="No listings match"
+            title={search ? `No listings match “${search}”` : "No listings match these choices"}
             action={
               <Link href="/listings" className="btn btn-secondary">
                 Show all listings

@@ -304,7 +304,8 @@ function CostSheet({
               </div>
               {validQty && qty > 1 && totalCents !== null && totalCents % qty !== 0 ? (
                 <p id="each-hint" className="text-[13px] text-muted">
-                  {money(totalCents, currency)} doesn&rsquo;t split evenly, so the first {totalCents % qty} cost a cent more.
+                  {money(totalCents, currency)} doesn&rsquo;t split evenly, so{" "}
+                  {totalCents % qty === 1 ? "the first one costs" : `the first ${totalCents % qty} cost`} a cent more.
                   It always adds up to {money(totalCents, currency)}.
                 </p>
               ) : null}
