@@ -234,7 +234,11 @@ select c.id, c.user_id, c.ebay_item_id, c.environment, c.purchase_id, c.quantity
     - public.listing_units_cost(round(c.cost * 100)::bigint, c.quantity, 0, least(coalesce(u.units, 0), c.quantity)::integer)
   ) as cents_left,
   p.purchased_on, p.source as purchase_source, p.description as purchase_description,
-  p.total_cost as purchase_total, p.ebay_item_id as purchase_from_item
+  p.total_cost as purchase_total, p.ebay_item_id as purchase_from_item,
+  p.notes as purchase_notes, p.receipt_path as purchase_receipt_path,
+  (select count(*) from public.sales s
+    where s.user_id = c.user_id and s.ebay_item_id = c.ebay_item_id and s.cost_source = 'manual')::integer
+    as manual_cost_sales
 from public.ebay_listing_costs c
 join public.purchases p on p.id = c.purchase_id
 left join lateral (

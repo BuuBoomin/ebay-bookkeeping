@@ -591,9 +591,12 @@ export type Database = {
           est_postage: number | null;
           id: string;
           listed_at: string | null;
+          manual_cost_sales: number | null;
           purchase_description: string;
           purchase_from_item: string | null;
           purchase_id: string;
+          purchase_notes: string;
+          purchase_receipt_path: string | null;
           purchase_source: string;
           purchase_total: number;
           purchased_on: string;

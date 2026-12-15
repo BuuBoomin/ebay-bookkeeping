@@ -113,5 +113,16 @@ export function friendlyError(error: { message: string; code?: string }): string
   if (error.message.includes("Purchase not found")) {
     return "That purchase no longer exists.";
   }
+  if (error.code === "23503" && error.message.includes("ebay_listing_costs")) {
+    return "This purchase is linked to eBay listings, so it can't be deleted. Change those listings' costs first.";
+  }
+  if (error.message.includes("Unknown eBay listing")) {
+    return "That listing isn't on eBay any more. Refresh Listings and try again.";
+  }
+  // The database's own messages about listing costs are written to be read.
+  if (error.code === "P0001" && !/^Not (signed in|allowed)/.test(error.message)) {
+    const m = error.message.replace(/^Only (\d+(?:\.\d+)?) of/, (_, amount: string) => `Only $${Number(amount).toFixed(2)} of`);
+    return /[.!?]$/.test(m) ? m : `${m}.`;
+  }
   return "Something went wrong saving this. Please try again.";
 }
