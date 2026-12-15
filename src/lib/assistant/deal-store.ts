@@ -19,7 +19,9 @@ export type DealDraft = {
   condition: string;
   /** Currency written in the listing, if it said. */
   listingCurrency: string;
-  link: string;
+  /** Set once the pictures have been read. */
+  searched: boolean;
+  /** The words found in the pictures. */
   listingText: string;
   flags: { kind: string; message: string; words: string }[];
   confirmed: Record<string, boolean>;
@@ -53,7 +55,7 @@ export function emptyDraft(currency: string): DealDraft {
     barcode: "",
     condition: "",
     listingCurrency: "",
-    link: "",
+    searched: false,
     listingText: "",
     flags: [],
     confirmed: {},

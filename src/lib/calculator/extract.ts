@@ -72,10 +72,27 @@ function findPrices(text: string): number[] {
   return out;
 }
 
+// Words from the Marketplace screen itself, not the listing.
+const SCREEN_TEXT =
+  /^(?:marketplace|search|send|send seller a message|message|is this still available\??|hi,? is this (?:still )?available\??|save|saved|share|more|details|description|seller (?:information|details)|see (?:more|less|all)|today'?s picks|sell|inbox|notifications|menu|listed .*|sent .*|condition\b.*|location\b.*|brand\b.*|\d{1,2}[:.]\d{2}.*|.{0,3})$/i;
+
+function looksLikeTitle(line: string): boolean {
+  return !SCREEN_TEXT.test(line) && /[a-z]{2,}/i.test(line) && !/^(?:[A-Z]{1,3})?\$|^[£€]/.test(line);
+}
+
+/** The listing's title: the line just above the price, as Marketplace shows it, or the first real line. */
+function findTitle(lines: string[]): string {
+  const priceLine = lines.findIndex((l) => findPrices(l).length > 0);
+  for (const i of [priceLine - 1, priceLine - 2]) {
+    if (i >= 0 && looksLikeTitle(lines[i])) return lines[i];
+  }
+  return lines.find(looksLikeTitle) ?? "";
+}
+
 export function extractListing(raw: string): Extracted {
   const text = raw.normalize("NFC").slice(0, 10_000);
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const title = (lines.find((l) => !/^(?:[A-Z]{1,3})?\$|^\d/.test(l)) ?? lines[0] ?? "").slice(0, 200);
+  const title = findTitle(lines).slice(0, 200);
   const prices = findPrices(text);
   const currency = CURRENCY_HINTS.find(([re]) => re.test(text))?.[1] ?? null;
   const flags: Flag[] = [];
@@ -126,27 +143,4 @@ export function extractListing(raw: string): Extracted {
 
 export function gbLabel(gb: number): string {
   return gb >= 1024 && gb % 1024 === 0 ? `${gb / 1024}TB` : `${gb}GB`;
-}
-
-export type ReferenceLink = { ok: true; url: string } | { ok: false; reason: string };
-
-/**
- * A Facebook Marketplace link kept only as a note for you to tap. It's never
- * opened, fetched or read by Resale Ledger.
- */
-export function checkReferenceLink(input: string): ReferenceLink {
-  const s = input.trim();
-  if (!s) return { ok: false, reason: "No link." };
-  let url: URL;
-  try {
-    url = new URL(s);
-  } catch {
-    return { ok: false, reason: "That isn't a web address." };
-  }
-  if (url.protocol !== "https:") return { ok: false, reason: "Only https:// links are kept." };
-  if (url.username || url.password || url.port) return { ok: false, reason: "That link has extra parts that aren't allowed." };
-  const host = url.hostname.toLowerCase();
-  const allowed = ["facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com", "fb.com", "www.fb.com", "fb.me"];
-  if (!allowed.includes(host)) return { ok: false, reason: "Only Facebook links are kept here." };
-  return { ok: true, url: url.toString() };
 }
