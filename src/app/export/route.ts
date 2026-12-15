@@ -1,0 +1,165 @@
+import type { NextRequest } from "next/server";
+import { saleProfitCents } from "@/lib/calc";
+import { channelLabel, statusLabel } from "@/lib/constants";
+import { toCsv } from "@/lib/csv";
+import { toCents } from "@/lib/money";
+import { resolvePeriod } from "@/lib/periods";
+import { getContext } from "@/lib/session";
+
+const PAGE = 1000;
+
+/** Fetch every row, a page at a time (the API returns at most 1000 at once). */
+async function fetchAll<T>(
+  page: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE) return rows;
+  }
+}
+
+const amount = (value: number) => (toCents(value) / 100).toFixed(2);
+
+export async function GET(request: NextRequest) {
+  const ctx = await getContext();
+  const params = request.nextUrl.searchParams;
+  const type = params.get("type") ?? "sales";
+  const period = resolvePeriod(params.get("period"), ctx.today, ctx.taxYearStartMonth);
+
+  function within<Q extends { gte(c: string, v: string): Q; lte(c: string, v: string): Q }>(
+    query: Q,
+    column: string,
+  ): Q {
+    let q = query;
+    if (period.start) q = q.gte(column, period.start);
+    if (period.end) q = q.lte(column, period.end);
+    return q;
+  }
+
+  let csv: string;
+  switch (type) {
+    case "sales": {
+      const rows = await fetchAll((from, to) =>
+        within(ctx.supabase.from("sales").select("*"), "sold_on")
+          .order("sold_on")
+          .order("created_at")
+          .range(from, to),
+      );
+      csv = toCsv(
+        [
+          "Date",
+          "Sold on",
+          "Item",
+          "Sale price",
+          "Postage charged",
+          "Refunded",
+          "Fees",
+          "Postage paid",
+          "Item cost",
+          "Profit",
+          "eBay order",
+          "Notes",
+        ],
+        rows.map((s) => [
+          s.sold_on,
+          channelLabel(s.channel),
+          s.title,
+          amount(s.sale_price),
+          amount(s.shipping_charged),
+          amount(s.refunded),
+          amount(s.fees),
+          amount(s.shipping_cost),
+          amount(s.cost_of_goods),
+          (saleProfitCents(s) / 100).toFixed(2),
+          s.ebay_order_id,
+          s.notes,
+        ]),
+      );
+      break;
+    }
+    case "purchases": {
+      const rows = await fetchAll((from, to) =>
+        within(ctx.supabase.from("purchases").select("*, items(count)"), "purchased_on")
+          .order("purchased_on")
+          .order("created_at")
+          .range(from, to),
+      );
+      csv = toCsv(
+        ["Date", "Description", "Where", "Total paid", "Items", "Receipt attached", "Notes"],
+        rows.map((p) => [
+          p.purchased_on,
+          p.description,
+          p.source,
+          amount(p.total_cost),
+          p.items[0]?.count ?? 0,
+          p.receipt_path ? "Yes" : "No",
+          p.notes,
+        ]),
+      );
+      break;
+    }
+    case "expenses": {
+      const rows = await fetchAll((from, to) =>
+        within(ctx.supabase.from("expenses").select("*"), "spent_on")
+          .order("spent_on")
+          .order("created_at")
+          .range(from, to),
+      );
+      csv = toCsv(
+        ["Date", "Category", "Description", "Amount", "Receipt attached", "Notes"],
+        rows.map((e) => [
+          e.spent_on,
+          e.category,
+          e.description,
+          amount(e.amount),
+          e.receipt_path ? "Yes" : "No",
+          e.notes,
+        ]),
+      );
+      break;
+    }
+    case "stock": {
+      const rows = await fetchAll((from, to) =>
+        ctx.supabase
+          .from("items")
+          .select("*, purchases(purchased_on, source, description)")
+          .order("created_at")
+          .range(from, to),
+      );
+      csv = toCsv(
+        ["Item", "Status", "Cost", "Bought on", "Bought from", "Notes"],
+        rows.map((i) => [
+          i.name,
+          statusLabel(i.status),
+          amount(i.cost),
+          i.purchases?.purchased_on ?? "",
+          i.purchases ? i.purchases.source || i.purchases.description : "",
+          i.notes,
+        ]),
+      );
+      break;
+    }
+    default:
+      return new Response("Unknown export type", { status: 400 });
+  }
+
+  const suffix =
+    type === "stock"
+      ? ctx.today
+      : period.key === "all"
+        ? "all-time"
+        : `${period.start}-to-${period.end}`;
+  return new Response(csv, {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${type}-${suffix}.csv"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+}
