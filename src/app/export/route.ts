@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { saleProfitCents } from "@/lib/calc";
 import { channelLabel, statusLabel } from "@/lib/constants";
 import { toCsv } from "@/lib/csv";
+import { explainDataError } from "@/lib/data-errors";
 import { toCents } from "@/lib/money";
 import { resolvePeriod } from "@/lib/periods";
 import { getContext } from "@/lib/session";
@@ -13,20 +14,39 @@ async function fetchAll<T>(
   page: (
     from: number,
     to: number,
-  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string | null } | null }>,
 ): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await page(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
+    if (error) throw new ExportError(error);
     rows.push(...(data ?? []));
     if (!data || data.length < PAGE) return rows;
+  }
+}
+
+class ExportError extends Error {
+  constructor(readonly dataError: { message: string; code?: string | null }) {
+    super(dataError.message);
   }
 }
 
 const amount = (value: number) => (toCents(value) / 100).toFixed(2);
 
 export async function GET(request: NextRequest) {
+  try {
+    return await buildExport(request);
+  } catch (error) {
+    if (!(error instanceof ExportError)) throw error;
+    const { title, body } = explainDataError(error.dataError);
+    return new Response(`${title}. ${body}\n\nDetails: ${error.message}\n`, {
+      status: 500,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+}
+
+async function buildExport(request: NextRequest) {
   const ctx = await getContext();
   const params = request.nextUrl.searchParams;
   const type = params.get("type") ?? "sales";

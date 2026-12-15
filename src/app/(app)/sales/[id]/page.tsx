@@ -8,6 +8,7 @@ import { currencySymbol } from "@/lib/money";
 import { getContext } from "@/lib/session";
 import { deleteSale } from "../actions";
 import { SaleForm } from "../sale-form";
+import { DataErrorNotice } from "@/components/data-error-notice";
 
 export const metadata: Metadata = { title: "Sale" };
 
@@ -27,7 +28,12 @@ async function EditSale({ params }: Pick<PageProps<"/sales/[id]">, "params">) {
   const { id } = await params;
   if (!isUuid(id)) notFound();
 
-  const { data: sale } = await ctx.supabase.from("sales").select("*").eq("id", id).maybeSingle();
+  const { data: sale, error: saleError } = await ctx.supabase
+    .from("sales")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (saleError) return <DataErrorNotice error={saleError} />;
   if (!sale) notFound();
 
   // Unsold stock, plus the item already linked to this sale.
@@ -40,7 +46,7 @@ async function EditSale({ params }: Pick<PageProps<"/sales/[id]">, "params">) {
         : "status.in.(in_stock,listed)",
     )
     .order("name");
-  if (error) throw new Error(error.message);
+  if (error) return <DataErrorNotice error={error} />;
 
   return (
     <>

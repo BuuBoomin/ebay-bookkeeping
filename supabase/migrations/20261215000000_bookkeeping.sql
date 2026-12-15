@@ -1,11 +1,14 @@
 -- Bookkeeping core: settings, purchases, stock items, sales, expenses.
 -- Every table belongs to one user, and row level security means each user
 -- can only ever see or change their own rows.
+--
+-- Safe to run more than once: it creates whatever is missing and leaves
+-- your data alone.
 
 -- ---------------------------------------------------------------------------
 -- Settings (one row per user)
 -- ---------------------------------------------------------------------------
-create table public.settings (
+create table if not exists public.settings (
   user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
   currency text not null default 'USD' check (currency ~ '^[A-Z]{3}$'),
   tax_year_start_month smallint not null default 1 check (tax_year_start_month between 1 and 12),
@@ -15,7 +18,7 @@ create table public.settings (
 -- ---------------------------------------------------------------------------
 -- Purchases: stock you bought (a single thing or a whole lot)
 -- ---------------------------------------------------------------------------
-create table public.purchases (
+create table if not exists public.purchases (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   purchased_on date not null default current_date,
@@ -26,12 +29,12 @@ create table public.purchases (
   receipt_path text,
   created_at timestamptz not null default now()
 );
-create index purchases_user_date on public.purchases (user_id, purchased_on desc);
+create index if not exists purchases_user_date on public.purchases (user_id, purchased_on desc);
 
 -- ---------------------------------------------------------------------------
 -- Items: individual things you have to sell
 -- ---------------------------------------------------------------------------
-create table public.items (
+create table if not exists public.items (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   purchase_id uuid references public.purchases (id) on delete set null,
@@ -42,13 +45,13 @@ create table public.items (
   notes text not null default '',
   created_at timestamptz not null default now()
 );
-create index items_user_status on public.items (user_id, status);
-create index items_purchase on public.items (purchase_id);
+create index if not exists items_user_status on public.items (user_id, status);
+create index if not exists items_purchase on public.items (purchase_id);
 
 -- ---------------------------------------------------------------------------
 -- Sales: eBay orders and anything sold in person
 -- ---------------------------------------------------------------------------
-create table public.sales (
+create table if not exists public.sales (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   sold_on date not null default current_date,
@@ -67,17 +70,17 @@ create table public.sales (
   ebay_line_item_id text,
   created_at timestamptz not null default now()
 );
-create index sales_user_date on public.sales (user_id, sold_on desc);
+create index if not exists sales_user_date on public.sales (user_id, sold_on desc);
 -- An item can only be sold once.
-create unique index sales_item_once on public.sales (item_id) where item_id is not null;
+create unique index if not exists sales_item_once on public.sales (item_id) where item_id is not null;
 -- Imported eBay order lines are never duplicated.
-create unique index sales_ebay_line on public.sales (user_id, ebay_line_item_id)
+create unique index if not exists sales_ebay_line on public.sales (user_id, ebay_line_item_id)
   where ebay_line_item_id is not null;
 
 -- ---------------------------------------------------------------------------
 -- Expenses: supplies, postage, fuel, subscriptions...
 -- ---------------------------------------------------------------------------
-create table public.expenses (
+create table if not exists public.expenses (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   spent_on date not null default current_date,
@@ -88,7 +91,7 @@ create table public.expenses (
   receipt_path text,
   created_at timestamptz not null default now()
 );
-create index expenses_user_date on public.expenses (user_id, spent_on desc);
+create index if not exists expenses_user_date on public.expenses (user_id, spent_on desc);
 
 -- ---------------------------------------------------------------------------
 -- Row level security: you only see your own rows
@@ -99,14 +102,25 @@ alter table public.items enable row level security;
 alter table public.sales enable row level security;
 alter table public.expenses enable row level security;
 
+-- Signed-in users may use the tables; the policies below limit them to
+-- their own rows. (Most projects grant this by default; this makes sure.)
+grant select, insert, update, delete
+  on public.settings, public.purchases, public.items, public.sales, public.expenses
+  to authenticated;
+
+drop policy if exists "Own settings" on public.settings;
 create policy "Own settings" on public.settings for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "Own purchases" on public.purchases;
 create policy "Own purchases" on public.purchases for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "Own items" on public.items;
 create policy "Own items" on public.items for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "Own sales" on public.sales;
 create policy "Own sales" on public.sales for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "Own expenses" on public.expenses;
 create policy "Own expenses" on public.expenses for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
@@ -115,7 +129,7 @@ create policy "Own expenses" on public.expenses for all to authenticated
 -- ---------------------------------------------------------------------------
 
 -- A stock item can only point at one of your own purchases.
-create function public.items_check_purchase() returns trigger
+create or replace function public.items_check_purchase() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 begin
   if new.purchase_id is not null and not exists (
@@ -126,12 +140,12 @@ begin
   return new;
 end $$;
 
-create trigger items_check_purchase
+create or replace trigger items_check_purchase
   before insert or update of purchase_id on public.items
   for each row execute function public.items_check_purchase();
 
 -- A sale linked to a stock item takes its cost from that item.
-create function public.sales_link_item() returns trigger
+create or replace function public.sales_link_item() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 declare
   v_cost numeric(12, 2);
@@ -146,12 +160,12 @@ begin
   return new;
 end $$;
 
-create trigger sales_link_item
+create or replace trigger sales_link_item
   before insert or update on public.sales
   for each row execute function public.sales_link_item();
 
 -- Selling an item marks it sold; deleting or unlinking the sale puts it back in stock.
-create function public.sales_item_status() returns trigger
+create or replace function public.sales_item_status() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 begin
   if tg_op in ('UPDATE', 'DELETE') and old.item_id is not null
@@ -164,19 +178,19 @@ begin
   return null;
 end $$;
 
-create trigger sales_item_status
+create or replace trigger sales_item_status
   after insert or update of item_id or delete on public.sales
   for each row execute function public.sales_item_status();
 
 -- Changing what an item cost updates the sale it belongs to.
-create function public.items_cost_to_sales() returns trigger
+create or replace function public.items_cost_to_sales() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 begin
   update public.sales set cost_of_goods = new.cost where item_id = new.id;
   return null;
 end $$;
 
-create trigger items_cost_to_sales
+create or replace trigger items_cost_to_sales
   after update of cost on public.items
   for each row when (old.cost is distinct from new.cost)
   execute function public.items_cost_to_sales();
@@ -186,7 +200,7 @@ create trigger items_cost_to_sales
 -- ---------------------------------------------------------------------------
 
 -- Totals for a date range (null start/end = no limit).
-create function public.period_summary(p_start date default null, p_end date default null)
+create or replace function public.period_summary(p_start date default null, p_end date default null)
 returns table (
   sales_count bigint,
   income numeric,
@@ -219,7 +233,7 @@ language sql stable security invoker set search_path = '' as $$
 $$;
 
 -- The same totals broken down by month (only months with activity).
-create function public.monthly_summary(p_start date default null, p_end date default null)
+create or replace function public.monthly_summary(p_start date default null, p_end date default null)
 returns table (
   month date,
   sales_count bigint,
@@ -282,13 +296,20 @@ values (
   'receipts', 'receipts', false, 10485760,
   array['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf']
 )
-on conflict (id) do nothing;
+on conflict (id) do update set
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
 
+drop policy if exists "Receipts: read own" on storage.objects;
 create policy "Receipts: read own" on storage.objects for select to authenticated
   using (bucket_id = 'receipts' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "Receipts: upload own" on storage.objects;
 create policy "Receipts: upload own" on storage.objects for insert to authenticated
   with check (bucket_id = 'receipts' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "Receipts: update own" on storage.objects;
 create policy "Receipts: update own" on storage.objects for update to authenticated
   using (bucket_id = 'receipts' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "Receipts: delete own" on storage.objects;
 create policy "Receipts: delete own" on storage.objects for delete to authenticated
   using (bucket_id = 'receipts' and (storage.foldername(name))[1] = (select auth.uid())::text);

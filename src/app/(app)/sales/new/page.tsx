@@ -5,6 +5,7 @@ import { isUuid } from "@/lib/form";
 import { currencySymbol } from "@/lib/money";
 import { getContext } from "@/lib/session";
 import { SaleForm } from "../sale-form";
+import { DataErrorNotice } from "@/components/data-error-notice";
 
 export const metadata: Metadata = { title: "New sale" };
 
@@ -28,7 +29,7 @@ async function NewSale({ searchParams }: Pick<PageProps<"/sales/new">, "searchPa
     .select("id, name, cost")
     .in("status", ["in_stock", "listed"])
     .order("name");
-  if (error) throw new Error(error.message);
+  if (error) return <DataErrorNotice error={error} />;
 
   const preselected = isUuid(item) ? stock.find((s) => s.id === item) : undefined;
 

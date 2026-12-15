@@ -34,7 +34,10 @@ You need three free accounts: **GitHub** (where the code lives), **Supabase**
    **New query**.
 3. Open [`supabase/migrations/20261215000000_bookkeeping.sql`](supabase/migrations/20261215000000_bookkeeping.sql)
    in this repository, copy all of it, paste it into the editor and click **Run**.
-   You should see "Success. No rows returned".
+   You should see "Success. No rows returned". (Once the site is online, its
+   **`/setup-check/script`** page has the same script with a Copy button.)
+   The script is safe to run again at any time: it adds whatever is missing
+   and keeps your data.
 4. Open **Project Settings → API Keys** (or click **Connect** at the top) and keep
    the page open. You'll need the **Project URL** and the **Publishable key**
    (starts with `sb_publishable_`) in the next step.
@@ -93,6 +96,15 @@ dashboard address pasted instead of the project URL.
 
 After changing a setting in Vercel, redeploy: **Deployments → ⋯ → Redeploy**.
 Vercel only uses new settings after a fresh deploy.
+
+## If you can sign in but a page won't load
+
+The page says what's wrong. "Your database isn't set up yet" means the setup
+script hasn't been run on this Supabase project, or only part of it ran. Tap
+**Get the setup script** (or open **`/setup-check/script`**), copy it, then in
+Supabase open **SQL Editor → New query**, paste it and click **Run**. While
+you're signed in, `/setup-check` also tests your tables, the reports and
+receipt uploads.
 
 ---
 

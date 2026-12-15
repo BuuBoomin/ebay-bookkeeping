@@ -14,6 +14,7 @@ import { saleIncomeCents, saleProfitCents } from "@/lib/calc";
 import { channelLabel } from "@/lib/constants";
 import { allPeriods, resolvePeriod } from "@/lib/periods";
 import { getContext } from "@/lib/session";
+import { DataErrorNotice } from "@/components/data-error-notice";
 
 export const metadata: Metadata = { title: "Sales" };
 
@@ -45,7 +46,7 @@ async function SalesList({ searchParams }: Pick<PageProps<"/sales">, "searchPara
   if (period.start) query = query.gte("sold_on", period.start);
   if (period.end) query = query.lte("sold_on", period.end);
   const { data: sales, error } = await query;
-  if (error) throw new Error(error.message);
+  if (error) return <DataErrorNotice error={error} />;
 
   const income = sales.reduce((sum, s) => sum + saleIncomeCents(s), 0);
   const profit = sales.reduce((sum, s) => sum + saleProfitCents(s), 0);

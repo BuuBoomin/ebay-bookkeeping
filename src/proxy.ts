@@ -12,7 +12,7 @@ export async function proxy(request: NextRequest) {
 
   // Without usable Supabase settings nothing works, so explain what's wrong.
   if (!supabaseConfigured) {
-    if (path === "/setup-check") return NextResponse.next();
+    if (path.startsWith("/setup-check")) return NextResponse.next();
     const url = request.nextUrl.clone();
     url.pathname = "/setup-check";
     url.search = "";

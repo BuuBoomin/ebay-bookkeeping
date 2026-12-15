@@ -10,6 +10,9 @@ export type Check = { title: string; status: CheckStatus; detail: string };
 
 const PROJECT_URL_EXAMPLE = "https://abcdefghijklmnopqrst.supabase.co";
 
+export const RUN_SETUP_SCRIPT =
+  "Run the database setup script: tap “Get the setup script” below, copy it, and run it in Supabase's SQL Editor. It's safe to run more than once.";
+
 export function maskKey(key: string): string {
   if (key.length <= 24) return `${key.slice(0, 6)}…`;
   return `${key.slice(0, 18)}…${key.slice(-4)}`;
@@ -137,6 +140,7 @@ export async function runConnectionChecks(
   url: string,
   key: string,
   fetchImpl: FetchLike = fetch,
+  { database = true }: { database?: boolean } = {},
 ): Promise<Check[]> {
   const checks: Check[] = [];
   const headers = { apikey: key };
@@ -210,7 +214,9 @@ export async function runConnectionChecks(
         },
   );
 
-  // 2. The database tables from the setup script
+  // 2. The database tables and reports from the setup script. (When someone
+  // is signed in, the page checks these as them instead.)
+  if (!database) return checks;
   try {
     const db = await fetchImpl(`${url}/rest/v1/settings?select=user_id&limit=1`, {
       headers,
@@ -226,8 +232,7 @@ export async function runConnectionChecks(
           ? {
               title: "Database tables",
               status: "fail",
-              detail:
-                "The tables don't exist yet. In Supabase, open SQL Editor, paste in supabase/migrations/20261215000000_bookkeeping.sql from the repository, and click Run.",
+              detail: `The tables don't exist yet. ${RUN_SETUP_SCRIPT}`,
             }
           : {
               title: "Database tables",
@@ -238,6 +243,28 @@ export async function runConnectionChecks(
     }
   } catch (error) {
     checks.push({ title: "Database tables", status: "warn", detail: describeNetworkError(error) });
+  }
+
+  try {
+    const rpc = await fetchImpl(`${url}/rest/v1/rpc/period_summary`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: "{}",
+      redirect: "manual",
+      signal: signal(),
+    });
+    const body = await rpc.text().catch(() => "");
+    // Signed-out visitors aren't allowed to run reports, so "permission
+    // denied" means the report exists.
+    if (rpc.ok || /42501|permission denied/i.test(body)) {
+      checks.push({ title: "Reports", status: "ok", detail: "The overview reports are set up." });
+    } else if (rpc.status === 404 || /PGRST202|could not find the function/i.test(body)) {
+      checks.push({ title: "Reports", status: "fail", detail: `The overview reports are missing. ${RUN_SETUP_SCRIPT}` });
+    } else {
+      checks.push({ title: "Reports", status: "warn", detail: `Couldn't check the reports (HTTP ${rpc.status}).` });
+    }
+  } catch (error) {
+    checks.push({ title: "Reports", status: "warn", detail: describeNetworkError(error) });
   }
 
   return checks;

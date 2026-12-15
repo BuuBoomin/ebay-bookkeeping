@@ -15,6 +15,7 @@ import { toCents } from "@/lib/money";
 import { allPeriods, resolvePeriod } from "@/lib/periods";
 import { getContext } from "@/lib/session";
 import { SettingsForm } from "./settings/settings-form";
+import { DataErrorNotice } from "@/components/data-error-notice";
 
 export default function DashboardPage({ searchParams }: PageProps<"/">) {
   return (
@@ -49,9 +50,9 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
       .order("created_at", { ascending: false })
       .limit(5),
   ]);
-  if (summaryRes.error) throw new Error(summaryRes.error.message);
-  if (monthlyRes.error) throw new Error(monthlyRes.error.message);
-  if (recentRes.error) throw new Error(recentRes.error.message);
+  if (summaryRes.error) return <DataErrorNotice error={summaryRes.error} />;
+  if (monthlyRes.error) return <DataErrorNotice error={monthlyRes.error} />;
+  if (recentRes.error) return <DataErrorNotice error={recentRes.error} />;
 
   const s = summarize(summaryRes.data);
   const months = monthlyRes.data;

@@ -54,7 +54,7 @@ export function makeFormatters(currency: string) {
  */
 export const getContext = cache(async () => {
   const session = await getSession();
-  const [{ data: settings }, cookieStore] = await Promise.all([
+  const [{ data: settings, error: settingsError }, cookieStore] = await Promise.all([
     session.supabase.from("settings").select("*").maybeSingle(),
     cookies(),
   ]);
@@ -66,6 +66,8 @@ export const getContext = cache(async () => {
   return {
     ...session,
     hasSettings: Boolean(settings),
+    /** Set when the settings couldn't be read, e.g. the database isn't set up. */
+    settingsError,
     currency,
     taxYearStartMonth: settings?.tax_year_start_month ?? 1,
     timeZone,

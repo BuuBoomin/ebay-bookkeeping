@@ -2,6 +2,7 @@ import { Download, LogOut, Smartphone, Store } from "lucide-react";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Suspense } from "react";
+import { DataErrorNotice } from "@/components/data-error-notice";
 import { LoadingForm, PageHeader } from "@/components/ui";
 import { allPeriods } from "@/lib/periods";
 import { getContext } from "@/lib/session";
@@ -48,7 +49,11 @@ async function Settings() {
   return (
     <>
       <Section title="Preferences">
-        <SettingsForm currency={ctx.currency} taxYearStartMonth={ctx.taxYearStartMonth} />
+        {ctx.settingsError ? (
+          <DataErrorNotice error={ctx.settingsError} />
+        ) : (
+          <SettingsForm currency={ctx.currency} taxYearStartMonth={ctx.taxYearStartMonth} />
+        )}
       </Section>
 
       <Section title="eBay" icon={<Store size={18} className="text-accent" aria-hidden />}>

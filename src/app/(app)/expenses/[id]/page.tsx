@@ -9,6 +9,7 @@ import { signedReceiptUrl } from "@/lib/receipts";
 import { getContext } from "@/lib/session";
 import { deleteExpense } from "../actions";
 import { ExpenseForm } from "../expense-form";
+import { DataErrorNotice } from "@/components/data-error-notice";
 
 export const metadata: Metadata = { title: "Expense" };
 
@@ -28,11 +29,12 @@ async function EditExpense({ params }: Pick<PageProps<"/expenses/[id]">, "params
   const { id } = await params;
   if (!isUuid(id)) notFound();
 
-  const { data: expense } = await ctx.supabase
+  const { data: expense, error } = await ctx.supabase
     .from("expenses")
     .select("*")
     .eq("id", id)
     .maybeSingle();
+  if (error) return <DataErrorNotice error={error} />;
   if (!expense) notFound();
   const receiptUrl = await signedReceiptUrl(ctx.supabase, expense.receipt_path);
 

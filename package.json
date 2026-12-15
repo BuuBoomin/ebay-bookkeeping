@@ -4,10 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/embed-setup-script.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "node scripts/embed-setup-script.mjs && next typegen && tsc --noEmit",
     "test": "vitest run",
     "db:start": "supabase start",
     "db:test": "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -q -f scripts/db-smoke-test.sql",

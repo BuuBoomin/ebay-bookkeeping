@@ -13,6 +13,7 @@ import {
 import { statusLabel } from "@/lib/constants";
 import { toCents } from "@/lib/money";
 import { getContext } from "@/lib/session";
+import { DataErrorNotice } from "@/components/data-error-notice";
 
 export const metadata: Metadata = { title: "Stock" };
 
@@ -42,7 +43,7 @@ async function StockList({ searchParams }: Pick<PageProps<"/stock">, "searchPara
     .in("status", [...filter.statuses])
     .order("created_at", { ascending: false })
     .limit(1000);
-  if (error) throw new Error(error.message);
+  if (error) return <DataErrorNotice error={error} />;
 
   const total = items.reduce((sum, i) => sum + toCents(i.cost), 0);
 

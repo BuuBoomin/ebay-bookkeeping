@@ -84,13 +84,27 @@ describe("runConnectionChecks", () => {
   const reply = (status: number, body: string, headers: Record<string, string> = {}) =>
     new Response(body || null, { status, headers });
 
-  it("reports a healthy setup", async () => {
-    const fetchImpl = async (url: string) =>
-      url.includes("/auth/v1/settings")
-        ? reply(200, JSON.stringify({ external: {}, mailer_autoconfirm: true, disable_signup: true }))
+  const healthy = async (url: string) =>
+    url.includes("/auth/v1/settings")
+      ? reply(200, JSON.stringify({ external: {}, mailer_autoconfirm: true, disable_signup: true }))
+      : url.includes("/rpc/")
+        ? reply(401, JSON.stringify({ code: "42501", message: "permission denied for function period_summary" }))
         : reply(200, "[]");
-    const checks = await runConnectionChecks(PROJECT, "k", fetchImpl);
-    expect(checks.map((c) => c.status)).toEqual(["ok", "ok", "ok", "ok"]);
+
+  it("reports a healthy setup", async () => {
+    const checks = await runConnectionChecks(PROJECT, "k", healthy);
+    expect(checks.map((c) => [c.title, c.status])).toEqual([
+      ["Connection to Supabase", "ok"],
+      ["Confirm email", "ok"],
+      ["New sign-ups", "ok"],
+      ["Database tables", "ok"],
+      ["Reports", "ok"],
+    ]);
+  });
+
+  it("can leave the database checks to the signed-in checks", async () => {
+    const checks = await runConnectionChecks(PROJECT, "k", healthy, { database: false });
+    expect(checks.map((c) => c.title)).not.toContain("Reports");
   });
 
   it("explains an empty reply (the 'Unexpected end of JSON input' case)", async () => {
@@ -130,13 +144,16 @@ describe("runConnectionChecks", () => {
     const fetchImpl = async (url: string) =>
       url.includes("/auth/v1/settings")
         ? reply(200, JSON.stringify({ external: {}, mailer_autoconfirm: false, disable_signup: false }))
-        : reply(404, JSON.stringify({ code: "PGRST205", message: "Could not find the table 'public.settings'" }));
+        : url.includes("/rpc/")
+          ? reply(404, JSON.stringify({ code: "PGRST202", message: "Could not find the function" }))
+          : reply(404, JSON.stringify({ code: "PGRST205", message: "Could not find the table 'public.settings'" }));
     const checks = await runConnectionChecks(PROJECT, "k", fetchImpl);
     expect(checks.map((c) => [c.title, c.status])).toEqual([
       ["Connection to Supabase", "ok"],
       ["Confirm email", "warn"],
       ["New sign-ups", "warn"],
       ["Database tables", "fail"],
+      ["Reports", "fail"],
     ]);
   });
 });

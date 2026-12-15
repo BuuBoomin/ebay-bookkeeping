@@ -13,6 +13,7 @@ import {
 import { toCents } from "@/lib/money";
 import { allPeriods, resolvePeriod } from "@/lib/periods";
 import { getContext } from "@/lib/session";
+import { DataErrorNotice } from "@/components/data-error-notice";
 
 export const metadata: Metadata = { title: "Purchases" };
 
@@ -42,7 +43,7 @@ async function PurchasesList({ searchParams }: Pick<PageProps<"/purchases">, "se
   if (period.start) query = query.gte("purchased_on", period.start);
   if (period.end) query = query.lte("purchased_on", period.end);
   const { data: purchases, error } = await query;
-  if (error) throw new Error(error.message);
+  if (error) return <DataErrorNotice error={error} />;
 
   const total = purchases.reduce((sum, p) => sum + toCents(p.total_cost), 0);
 

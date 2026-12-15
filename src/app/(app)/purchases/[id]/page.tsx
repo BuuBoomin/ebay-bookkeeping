@@ -12,6 +12,7 @@ import { signedReceiptUrl } from "@/lib/receipts";
 import { getContext } from "@/lib/session";
 import { deletePurchase } from "../actions";
 import { PurchaseForm } from "../purchase-form";
+import { DataErrorNotice } from "@/components/data-error-notice";
 
 export const metadata: Metadata = { title: "Purchase" };
 
@@ -31,7 +32,7 @@ async function EditPurchase({ params }: Pick<PageProps<"/purchases/[id]">, "para
   const { id } = await params;
   if (!isUuid(id)) notFound();
 
-  const [{ data: purchase }, { data: items }] = await Promise.all([
+  const [{ data: purchase, error }, { data: items }] = await Promise.all([
     ctx.supabase.from("purchases").select("*").eq("id", id).maybeSingle(),
     ctx.supabase
       .from("items")
@@ -39,6 +40,7 @@ async function EditPurchase({ params }: Pick<PageProps<"/purchases/[id]">, "para
       .eq("purchase_id", id)
       .order("created_at"),
   ]);
+  if (error) return <DataErrorNotice error={error} />;
   if (!purchase) notFound();
   const receiptUrl = await signedReceiptUrl(ctx.supabase, purchase.receipt_path);
   const itemsTotal = (items ?? []).reduce((sum, i) => sum + toCents(i.cost), 0);

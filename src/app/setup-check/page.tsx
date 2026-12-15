@@ -4,6 +4,8 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { describeKey, describeUrl, runConnectionChecks, type Check } from "@/lib/setup-check";
+import { runSignedInChecks } from "@/lib/setup-check-user";
+import { createClient } from "@/lib/supabase/server";
 import {
   KEY_VARIABLE,
   RAW_SUPABASE_KEY,
@@ -52,9 +54,25 @@ const ICONS = {
 async function Results() {
   await connection();
   const checks: Check[] = [describeUrl(RAW_SUPABASE_URL), describeKey(RAW_SUPABASE_KEY, KEY_VARIABLE)];
+  let signedInAs: string | null = null;
   if (supabaseConfigured) {
-    checks.push(...(await runConnectionChecks(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)));
+    // If you're signed in, check the database as you, the way the app does.
+    const supabase = await createClient();
+    const { data } = await supabase.auth.getClaims().catch(() => ({ data: null }));
+    const userId = data?.claims?.sub ?? null;
+    signedInAs = (data?.claims?.email as string | undefined) ?? (userId ? "you" : null);
+    const connection = await runConnectionChecks(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, fetch, {
+      database: !userId,
+    });
+    checks.push(...connection);
+    const connected = connection.some((c) => c.title === "Connection to Supabase" && c.status === "ok");
+    if (userId && connected) checks.push(...(await runSignedInChecks(supabase, userId)));
   }
+  const databaseProblem = checks.some(
+    (c) =>
+      ["Database tables", "Your data tables", "Reports", "Receipt storage"].includes(c.title) &&
+      c.status === "fail",
+  );
   const failed = checks.some((c) => c.status === "fail");
   const settingProblem = checks.slice(0, 2).some((c) => c.status === "fail") ||
     checks.some((c) => c.title === "Connection to Supabase" && c.status === "fail");
@@ -72,6 +90,10 @@ async function Results() {
           : "Everything the site needs is working."}
       </div>
 
+      {signedInAs ? (
+        <p className="mb-3 text-[13px] text-muted">Checking the database as {signedInAs}.</p>
+      ) : null}
+
       <ul className="card divide-y divide-line">
         {checks.map((c) => (
           <li key={c.title} className="flex gap-3 p-4">
@@ -83,6 +105,12 @@ async function Results() {
           </li>
         ))}
       </ul>
+
+      {databaseProblem ? (
+        <Link href="/setup-check/script" className="btn btn-primary mt-4 w-full sm:w-auto">
+          Get the setup script
+        </Link>
+      ) : null}
 
       {settingProblem ? (
         <div className="card mt-4 p-4 text-sm">

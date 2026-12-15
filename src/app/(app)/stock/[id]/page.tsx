@@ -11,6 +11,7 @@ import { getContext } from "@/lib/session";
 import { deleteItem } from "../actions";
 import { ItemForm } from "../item-form";
 import { purchaseOptions } from "../purchase-options";
+import { DataErrorNotice } from "@/components/data-error-notice";
 
 export const metadata: Metadata = { title: "Item" };
 
@@ -30,10 +31,11 @@ async function EditItem({ params }: Pick<PageProps<"/stock/[id]">, "params">) {
   const { id } = await params;
   if (!isUuid(id)) notFound();
 
-  const [{ data: item }, { data: sale }] = await Promise.all([
+  const [{ data: item, error }, { data: sale }] = await Promise.all([
     ctx.supabase.from("items").select("*").eq("id", id).maybeSingle(),
     ctx.supabase.from("sales").select("id").eq("item_id", id).maybeSingle(),
   ]);
+  if (error) return <DataErrorNotice error={error} />;
   if (!item) notFound();
   const purchases = await purchaseOptions(ctx, item.purchase_id);
 
