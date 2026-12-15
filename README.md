@@ -15,8 +15,8 @@ like an app.
   or all time, plus a month-by-month breakdown.
 - **Export:** download a CSV of any of the above for your accountant or tax return.
 
-Connecting your eBay account to bring sales in automatically is the next step
-(see [Roadmap](#roadmap)).
+- **eBay:** connect your eBay account and your sales come in by themselves, with
+  eBay's fees and any refunds.
 
 ---
 
@@ -81,6 +81,32 @@ This makes the "confirm your email" link take you back to your site.
 
 Open your site in **Safari**, tap the **Share** button, then **Add to Home Screen**.
 It gets its own icon and opens full screen, like an app.
+
+### 6. Connect eBay (optional, about 10 minutes)
+
+You need a free [eBay Developers Program](https://developer.ebay.com) account.
+Then open **Settings → eBay → Set up the eBay connection** on your site: it walks
+you through the eBay developer site and shows the exact addresses to paste in,
+with Copy buttons. In short:
+
+1. In eBay's developer site, create a **Production** keyset (Application Keys).
+2. Set up **Marketplace Account Deletion** notifications with the endpoint and
+   verification token the site shows. eBay turns on Production keys after this.
+3. Under **User Tokens**, add an eBay redirect with the site's privacy, accepted
+   and declined addresses, and copy the **RuName** eBay gives it.
+4. In Vercel, add `EBAY_CLIENT_ID` (App ID), `EBAY_CLIENT_SECRET` (Cert ID) and
+   `EBAY_RU_NAME`, then redeploy.
+5. Back on the site, tap **Connect eBay**.
+
+The site can only read your orders; it can't change anything on eBay. Your
+sales from the start of last tax year come in first, then new sales, refunds and
+fees whenever you open Overview or Sales. Your own changes to an imported sale
+(title, postage you paid, the stock item it was) are kept. Fill in what each
+item cost you by linking imported sales to your stock: they're marked
+**No item cost** until you do.
+
+If you set up the database before eBay support was added, run the setup script
+again first (Settings won't lose anything): `/setup-check/script` on your site.
 
 ---
 
@@ -149,6 +175,9 @@ supabase/migrations/   Database tables, security rules and report functions
 src/proxy.ts           Refreshes the login session; sends signed-out visitors to /login
 src/app/(app)/         Signed-in pages: overview, sales, purchases, stock, expenses, settings
 src/app/export/        CSV downloads
+src/app/marketplace/   eBay sign-in (connect and the return from eBay)
+src/app/api/marketplace-account-deletion/  eBay's required account deletion notices
+src/lib/ebay/          eBay settings, sign-in, orders → sales, sync (with tests)
 src/lib/               Money and date logic (with tests), Supabase clients, form checking
 src/components/        Shared UI: navigation, form fields, receipt uploader
 ```
@@ -161,14 +190,20 @@ src/components/        Shared UI: navigation, form fields, receipt uploader
 - A sale linked to a stock item takes that item's cost, and marks it sold.
   Deleting the sale puts the item back in stock. An item can only be sold once.
 - Money is stored as `numeric(12,2)` and added up in whole cents in TypeScript.
+- eBay orders come in through `ebay_import_sales`, one sale per order line,
+  keyed by eBay's line item ID so nothing is counted twice. It updates eBay's
+  figures (price, postage charged, fees, refunds) and leaves your own fields
+  alone. Fees and order-wide discounts are split across lines in proportion,
+  in whole cents. Unpaid orders are skipped; cancelled ones count as refunded.
+- eBay tokens are encrypted (AES-256-GCM, key derived from the Cert ID) before
+  they're stored.
 
 ---
 
 ## Roadmap
 
-1. **Connect eBay.** Sign in with eBay, then import orders (Fulfillment API) and
-   fees, refunds and payouts (Finances API) every few minutes, matched by order
-   line so nothing is counted twice. Needs a free
-   [eBay Developers Program](https://developer.ebay.com) account.
-2. **CSV import** of older sales from eBay Seller Hub reports.
-3. **Notifications** when something sells.
+1. ~~Connect eBay~~ (done).
+2. **Postage labels bought on eBay** and payouts, from eBay's Finances API.
+3. **Background sync** every few minutes, even with the site closed.
+4. **CSV import** of older sales from eBay Seller Hub reports.
+5. **Notifications** when something sells.

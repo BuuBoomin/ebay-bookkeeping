@@ -14,6 +14,7 @@ import { guessSettings } from "@/lib/guess-settings";
 import { toCents } from "@/lib/money";
 import { allPeriods, resolvePeriod } from "@/lib/periods";
 import { getContext } from "@/lib/session";
+import { EbayStatus } from "@/components/ebay-status";
 import { SettingsForm } from "./settings/settings-form";
 import { DataErrorNotice } from "@/components/data-error-notice";
 
@@ -63,6 +64,9 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
   return (
     <>
       <PageHeader title="Overview" subtitle={period.label} />
+      <Suspense fallback={null}>
+        <EbayStatus ctx={ctx} />
+      </Suspense>
 
       {!ctx.hasSettings ? (
         <section className="card mb-5 border-accent/40 p-4" aria-labelledby="setup-heading">

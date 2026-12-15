@@ -28,6 +28,7 @@ export type SaleFormValues = {
   cost_of_goods: number;
   notes: string;
   ebay_order_id?: string | null;
+  ebay_item_id?: string | null;
 };
 
 export type StockOption = { id: string; name: string; cost: number };
@@ -207,7 +208,26 @@ export function SaleForm({
       </div>
 
       {sale.ebay_order_id ? (
-        <p className="text-[13px] text-muted">Imported from eBay order {sale.ebay_order_id}.</p>
+        <p className="text-[13px] text-muted">
+          Imported from eBay order {sale.ebay_order_id}
+          {sale.ebay_item_id ? (
+            <>
+              {" "}
+              (
+              <a
+                href={`https://www.ebay.com/itm/${encodeURIComponent(sale.ebay_item_id)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                item {sale.ebay_item_id}
+              </a>
+              )
+            </>
+          ) : null}
+          . eBay keeps the date, price, postage charged, fees and refunds up to date; the title,
+          postage you paid, stock item and notes are yours to change.
+        </p>
       ) : null}
 
       <SubmitButton>{sale.id ? "Save changes" : "Save sale"}</SubmitButton>

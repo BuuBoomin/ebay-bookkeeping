@@ -15,6 +15,7 @@ import { channelLabel } from "@/lib/constants";
 import { allPeriods, resolvePeriod } from "@/lib/periods";
 import { getContext } from "@/lib/session";
 import { DataErrorNotice } from "@/components/data-error-notice";
+import { EbayStatus } from "@/components/ebay-status";
 
 export const metadata: Metadata = { title: "Sales" };
 
@@ -38,7 +39,7 @@ async function SalesList({ searchParams }: Pick<PageProps<"/sales">, "searchPara
   let query = ctx.supabase
     .from("sales")
     .select(
-      "id, sold_on, title, channel, sale_price, shipping_charged, refunded, fees, shipping_cost, cost_of_goods",
+      "id, sold_on, title, channel, item_id, sale_price, shipping_charged, refunded, fees, shipping_cost, cost_of_goods",
     )
     .order("sold_on", { ascending: false })
     .order("created_at", { ascending: false })
@@ -62,6 +63,9 @@ async function SalesList({ searchParams }: Pick<PageProps<"/sales">, "searchPara
         }
         action={<AddButton href="/sales/new" label="Sale" />}
       />
+      <Suspense fallback={null}>
+        <EbayStatus ctx={ctx} />
+      </Suspense>
       <PeriodPicker
         periods={allPeriods(ctx.today, ctx.taxYearStartMonth)}
         current={period}
@@ -89,6 +93,12 @@ async function SalesList({ searchParams }: Pick<PageProps<"/sales">, "searchPara
                       <>
                         {" "}
                         <Badge tone="muted">Refund</Badge>
+                      </>
+                    ) : null}
+                    {!s.item_id && s.cost_of_goods === 0 ? (
+                      <>
+                        {" "}
+                        <Badge tone="muted">No item cost</Badge>
                       </>
                     ) : null}
                   </>

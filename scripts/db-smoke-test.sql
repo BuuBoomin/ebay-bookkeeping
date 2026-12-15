@@ -47,4 +47,44 @@ do $$ begin
   raise exception 'should not get here';
 exception when insufficient_privilege then raise notice 'OK: B cannot write rows as A';
 end $$;
+-- eBay import (as user B): adds new lines, updates eBay's figures only,
+-- keeps what you changed, and never adds a cancelled order it hadn't seen.
+do $$
+declare r record;
+begin
+  select * into r from public.ebay_import_sales('[
+    {"ebay_order_id":"O1","ebay_line_item_id":"L1","ebay_item_id":"I1","sold_on":"2026-12-10","title":"Camera","sale_price":100,"shipping_charged":12,"fees":13.5,"refunded":0,"skip_if_new":false},
+    {"ebay_order_id":"O2","ebay_line_item_id":"L2","ebay_item_id":"I2","sold_on":"2026-12-11","title":"Lens","sale_price":50,"shipping_charged":0,"fees":null,"refunded":0,"skip_if_new":false},
+    {"ebay_order_id":"O3","ebay_line_item_id":"L3","ebay_item_id":"I3","sold_on":"2026-12-12","title":"Cancelled","sale_price":20,"shipping_charged":0,"fees":0,"refunded":20,"skip_if_new":true}
+  ]'::jsonb);
+  if r.added <> 2 or r.updated <> 0 then raise exception 'first import: % added, % updated', r.added, r.updated; end if;
+
+  update public.sales set title = 'My camera', shipping_cost = 9.5, notes = 'mine' where ebay_line_item_id = 'L1';
+
+  select * into r from public.ebay_import_sales('[
+    {"ebay_order_id":"O1","ebay_line_item_id":"L1","ebay_item_id":"I1","sold_on":"2026-12-10","title":"Camera","sale_price":100,"shipping_charged":12,"fees":13.5,"refunded":30,"skip_if_new":false},
+    {"ebay_order_id":"O2","ebay_line_item_id":"L2","ebay_item_id":"I2","sold_on":"2026-12-11","title":"Lens","sale_price":50,"shipping_charged":0,"fees":null,"refunded":0,"skip_if_new":false}
+  ]'::jsonb);
+  if r.added <> 0 or r.updated <> 1 then raise exception 'second import: % added, % updated', r.added, r.updated; end if;
+
+  select * into r from public.sales where ebay_line_item_id = 'L1';
+  if r.title <> 'My camera' or r.shipping_cost <> 9.5 or r.notes <> 'mine' or r.refunded <> 30 or r.fees <> 13.5 then
+    raise exception 'L1 after update: %', row_to_json(r);
+  end if;
+  if (select count(*) from public.sales where ebay_line_item_id = 'L3') <> 0 then
+    raise exception 'cancelled order was added';
+  end if;
+  raise notice 'OK: eBay import adds, updates and keeps your changes';
+end $$;
+
+-- A's eBay lines are invisible to B and can't be overwritten by B.
+select set_config('request.jwt.claims','{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+do $$
+declare r record;
+begin
+  select * into r from public.ebay_import_sales('[{"ebay_order_id":"O1","ebay_line_item_id":"L1","sold_on":"2026-12-10","title":"A camera","sale_price":1,"shipping_charged":0,"fees":0,"refunded":0}]'::jsonb);
+  if r.added <> 1 or r.updated <> 0 then raise exception 'A import: % added, % updated', r.added, r.updated; end if;
+  if (select count(*) from public.sales where ebay_line_item_id = 'L1') <> 1 then raise exception 'A sees B lines'; end if;
+  raise notice 'OK: eBay imports are kept apart per user';
+end $$;
 rollback;

@@ -1,22 +1,27 @@
 import { Download, LogOut, Smartphone, Store } from "lucide-react";
+import Link from "next/link";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { DataErrorNotice } from "@/components/data-error-notice";
+import { EbaySync } from "@/components/ebay-sync";
 import { LoadingForm, PageHeader } from "@/components/ui";
+import { disconnectEbay } from "@/lib/ebay/actions";
+import { readEbaySettings } from "@/lib/ebay/config";
+import { CONNECT_RESULTS, isConnectResult } from "@/lib/ebay/connect-results";
 import { allPeriods } from "@/lib/periods";
-import { getContext } from "@/lib/session";
+import { getContext, type PageContext } from "@/lib/session";
 import { signOut } from "./actions";
 import { SettingsForm } from "./settings-form";
 
 export const metadata: Metadata = { title: "Settings" };
 
-export default function SettingsPage() {
+export default function SettingsPage({ searchParams }: PageProps<"/settings">) {
   return (
     <>
       <PageHeader title="Settings" />
       <Suspense fallback={<LoadingForm />}>
-        <Settings />
+        <Settings searchParams={searchParams} />
       </Suspense>
     </>
   );
@@ -25,14 +30,16 @@ export default function SettingsPage() {
 function Section({
   title,
   icon,
+  id,
   children,
 }: {
   title: string;
   icon?: ReactNode;
+  id?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="card mb-4 p-4 sm:p-5">
+    <section id={id} className="card mb-4 scroll-mt-20 p-4 sm:p-5">
       <h2 className="mb-3 flex items-center gap-2 font-semibold">
         {icon}
         {title}
@@ -42,8 +49,9 @@ function Section({
   );
 }
 
-async function Settings() {
+async function Settings({ searchParams }: Pick<PageProps<"/settings">, "searchParams">) {
   const ctx = await getContext();
+  const { ebay: ebayResult } = await searchParams;
   const periods = allPeriods(ctx.today, ctx.taxYearStartMonth);
 
   return (
@@ -56,11 +64,8 @@ async function Settings() {
         )}
       </Section>
 
-      <Section title="eBay" icon={<Store size={18} className="text-accent" aria-hidden />}>
-        <p className="text-sm text-muted">
-          Connecting your eBay account to bring in sales, fees and payouts automatically is the
-          next step. Until then, you can record eBay sales by hand.
-        </p>
+      <Section id="ebay" title="eBay" icon={<Store size={18} className="text-accent" aria-hidden />}>
+        <EbaySection ctx={ctx} result={isConnectResult(ebayResult) ? ebayResult : null} />
       </Section>
 
       <Section
@@ -129,6 +134,138 @@ async function Settings() {
           </button>
         </form>
       </Section>
+    </>
+  );
+}
+
+const TONES = {
+  good: "border-accent/40 bg-accent-soft text-accent-strong",
+  warn: "border-line bg-surface-2 text-fg",
+  bad: "border-negative/40 text-negative",
+} as const;
+
+async function EbaySection({
+  ctx,
+  result,
+}: {
+  ctx: PageContext;
+  result: keyof typeof CONNECT_RESULTS | null;
+}) {
+  const settings = readEbaySettings();
+  const notice = result ? CONNECT_RESULTS[result] : null;
+  const noticeBox = notice ? (
+    <p role="status" className={`mb-3 rounded-xl border px-3 py-2 text-sm ${TONES[notice.tone]}`}>
+      {notice.text}
+      {result === "database" ? (
+        <>
+          {" "}
+          <Link href="/setup-check/script" className="font-medium underline">
+            Get the setup script
+          </Link>
+        </>
+      ) : null}
+    </p>
+  ) : null;
+
+  if (!settings.config) {
+    const started = settings.missing.length < 3;
+    return (
+      <>
+        {noticeBox}
+        <p className="mb-3 text-sm text-muted">
+          Bring your eBay sales in automatically, with eBay&rsquo;s fees and any refunds. It&rsquo;s a
+          one-time setup of about 10 minutes in eBay&rsquo;s developer site and Vercel.
+        </p>
+        {started && settings.missing.length ? (
+          <p className="mb-3 text-sm">Still to add in Vercel: {settings.missing.join(", ")}.</p>
+        ) : null}
+        {settings.problems.map((problem) => (
+          <p key={problem} className="mb-3 text-sm text-negative">
+            {problem}
+          </p>
+        ))}
+        <Link href="/settings/ebay" className="btn btn-primary">
+          Set up the eBay connection
+        </Link>
+      </>
+    );
+  }
+
+  const { data: conn, error } = await ctx.supabase
+    .from("ebay_connections")
+    .select(
+      "ebay_username, environment, last_synced_at, synced_through, backfill_from, needs_reconnect, last_error, currency",
+    )
+    .maybeSingle();
+  if (error) return <DataErrorNotice error={error} />;
+
+  if (!conn) {
+    return (
+      <>
+        {noticeBox}
+        <p className="mb-3 text-sm text-muted">
+          Sign in to eBay and agree to let this site read your orders. It can&rsquo;t change
+          anything on eBay. Your sales from the start of last tax year come in first, then new ones
+          whenever you open the site.
+        </p>
+        {settings.problems.map((problem) => (
+          <p key={problem} className="mb-3 text-sm text-negative">
+            {problem}
+          </p>
+        ))}
+        <div className="flex flex-wrap items-center gap-3">
+          <a href="/marketplace/connect" className="btn btn-primary">
+            Connect eBay
+          </a>
+          <Link href="/settings/ebay" className="text-sm text-muted underline">
+            Setup steps
+          </Link>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {noticeBox}
+      <p className="mb-2 text-sm">
+        Connected to eBay{conn.ebay_username ? <> as <strong>{conn.ebay_username}</strong></> : null}
+        {conn.environment === "sandbox" ? " (Sandbox)" : null}.
+      </p>
+      <div className="mb-3">
+        <EbaySync
+          lastSyncedAt={conn.last_synced_at}
+          importing={!conn.synced_through}
+          needsReconnect={conn.needs_reconnect}
+          lastError={conn.last_error}
+          showButton
+        />
+      </div>
+      {conn.currency && conn.currency !== ctx.currency ? (
+        <p className="mb-3 rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm">
+          Your eBay sales are paid in {conn.currency}, but your books are set to {ctx.currency}.
+          Change the currency under Preferences so the amounts read right.
+        </p>
+      ) : null}
+      <p className="mb-4 text-[13px] text-muted">
+        {conn.backfill_from
+          ? `Brings in sales from ${ctx.fmt.date(conn.backfill_from.slice(0, 10))} onwards. `
+          : ""}
+        New sales, refunds and eBay&rsquo;s fees come in whenever you open Overview or Sales. Your
+        own changes to a sale (title, postage you paid, stock item) are kept.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {conn.needs_reconnect ? (
+          <a href="/marketplace/connect" className="btn btn-primary">
+            Sign in to eBay again
+          </a>
+        ) : null}
+        <form action={disconnectEbay}>
+          <button type="submit" className="btn btn-secondary">
+            Disconnect eBay
+          </button>
+        </form>
+      </div>
     </>
   );
 }

@@ -2,8 +2,11 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, supabaseConfigured } from "@/lib/supabase/env";
 
+// Pages eBay needs to reach, which work even before Supabase is set up.
+const ALWAYS_OPEN = ["/setup-check", "/privacy", "/api/marketplace-account-deletion"];
+
 // Pages anyone can open without signing in.
-const PUBLIC_PATHS = ["/login", "/auth/", "/setup-check"];
+const PUBLIC_PATHS = ["/login", "/auth/", ...ALWAYS_OPEN];
 
 // Runs before every page request: refreshes the login session and sends
 // anyone who isn't signed in to the login page.
@@ -12,7 +15,7 @@ export async function proxy(request: NextRequest) {
 
   // Without usable Supabase settings nothing works, so explain what's wrong.
   if (!supabaseConfigured) {
-    if (path.startsWith("/setup-check")) return NextResponse.next();
+    if (ALWAYS_OPEN.some((p) => path.startsWith(p))) return NextResponse.next();
     const url = request.nextUrl.clone();
     url.pathname = "/setup-check";
     url.search = "";

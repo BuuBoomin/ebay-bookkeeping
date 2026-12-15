@@ -23,6 +23,70 @@ export type Database = {
   };
   public: {
     Tables: {
+      ebay_connections: {
+        Row: {
+          access_token: string | null;
+          access_token_expires_at: string | null;
+          backfill_done_through: string | null;
+          backfill_from: string | null;
+          backfill_started_at: string | null;
+          connected_at: string;
+          currency: string | null;
+          ebay_user_id: string | null;
+          ebay_username: string | null;
+          environment: string;
+          last_error: string | null;
+          last_synced_at: string | null;
+          needs_reconnect: boolean;
+          refresh_token: string;
+          refresh_token_expires_at: string | null;
+          sync_started_at: string | null;
+          synced_through: string | null;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          access_token?: string | null;
+          access_token_expires_at?: string | null;
+          backfill_done_through?: string | null;
+          backfill_from?: string | null;
+          backfill_started_at?: string | null;
+          connected_at?: string;
+          currency?: string | null;
+          ebay_user_id?: string | null;
+          ebay_username?: string | null;
+          environment?: string;
+          last_error?: string | null;
+          last_synced_at?: string | null;
+          needs_reconnect?: boolean;
+          refresh_token: string;
+          refresh_token_expires_at?: string | null;
+          sync_started_at?: string | null;
+          synced_through?: string | null;
+          user_id?: string;
+        };
+        Update: {
+          access_token?: string | null;
+          access_token_expires_at?: string | null;
+          backfill_done_through?: string | null;
+          backfill_from?: string | null;
+          backfill_started_at?: string | null;
+          connected_at?: string;
+          currency?: string | null;
+          ebay_user_id?: string | null;
+          ebay_username?: string | null;
+          environment?: string;
+          last_error?: string | null;
+          last_synced_at?: string | null;
+          needs_reconnect?: boolean;
+          refresh_token?: string;
+          refresh_token_expires_at?: string | null;
+          sync_started_at?: string | null;
+          synced_through?: string | null;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       expenses: {
         Row: {
           amount: number;
@@ -144,6 +208,7 @@ export type Database = {
           channel: string;
           cost_of_goods: number;
           created_at: string;
+          ebay_item_id: string | null;
           ebay_line_item_id: string | null;
           ebay_order_id: string | null;
           fees: number;
@@ -163,6 +228,7 @@ export type Database = {
           channel?: string;
           cost_of_goods?: number;
           created_at?: string;
+          ebay_item_id?: string | null;
           ebay_line_item_id?: string | null;
           ebay_order_id?: string | null;
           fees?: number;
@@ -181,6 +247,7 @@ export type Database = {
           channel?: string;
           cost_of_goods?: number;
           created_at?: string;
+          ebay_item_id?: string | null;
           ebay_line_item_id?: string | null;
           ebay_order_id?: string | null;
           fees?: number;
@@ -232,6 +299,13 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      ebay_import_sales: {
+        Args: { p_sales: Json };
+        Returns: {
+          added: number;
+          updated: number;
+        }[];
+      };
       monthly_summary: {
         Args: { p_end?: string; p_start?: string };
         Returns: {
@@ -276,12 +350,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
       DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
@@ -301,11 +375,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Insert: infer I;
@@ -324,11 +398,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Update: infer U;
@@ -347,11 +421,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaEnumNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
@@ -362,11 +436,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never) = never,
+    : never = never,
 > = PublicCompositeTypeNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
