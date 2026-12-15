@@ -81,6 +81,26 @@ export function readEbaySettings(env: Env = process.env): EbaySettings {
       `EBAY_CLIENT_SECRET is a ${other} Cert ID. Use the Cert ID from your ${environment === "production" ? "Production" : "Sandbox"} keyset.`,
     );
   }
+  // The Dev ID (a UUID) is easy to paste by mistake: eBay shows all three together.
+  if (clientId && UUID.test(clientId)) {
+    blocking.push(
+      "EBAY_CLIENT_ID is your Dev ID. Use the App ID (Client ID) instead, which looks like YourName-AppName-PRD-1a2b3c4d5-6e7f8a9b.",
+    );
+  } else if (clientId && !/-(PRD|SBX)-/i.test(clientId)) {
+    problems.push(
+      "EBAY_CLIENT_ID doesn't look like an eBay App ID, which looks like YourName-AppName-PRD-1a2b3c4d5-6e7f8a9b. Check it's the App ID (Client ID), not the Dev ID or Cert ID.",
+    );
+  }
+  if (clientSecret && UUID.test(clientSecret)) {
+    blocking.push("EBAY_CLIENT_SECRET is your Dev ID. Use the Cert ID (Client Secret) instead, which starts with PRD-.");
+  } else if (clientSecret && !/^(PRD|SBX)-/i.test(clientSecret)) {
+    problems.push("EBAY_CLIENT_SECRET doesn't look like an eBay Cert ID, which starts with PRD-.");
+  }
+  if (ruName && (ruName === clientId || ruName === clientSecret)) {
+    blocking.push(
+      "EBAY_RU_NAME is the same as one of your keys. It should be the RuName from the User Tokens page, which looks like Your_Name-YourName-YourAp-abcdefg.",
+    );
+  }
   if (clientId && clientId === clientSecret) {
     blocking.push("EBAY_CLIENT_ID and EBAY_CLIENT_SECRET are the same. The first is the App ID, the second the Cert ID.");
   }
@@ -110,6 +130,28 @@ export function readEbaySettings(env: Env = process.env): EbaySettings {
       ? { clientId, clientSecret, ruName, environment, hosts }
       : null;
   return { config, missing, problems, environment };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Show the start and end of a secret, so it can be checked without revealing it. */
+export function maskSecret(value: string): string {
+  if (!value) return "";
+  if (value.length <= 12) return "•".repeat(value.length);
+  return `${value.slice(0, 6)}…${value.slice(-4)} (${value.length} characters)`;
+}
+
+/**
+ * What the site is using, for checking against eBay's pages. The App ID and
+ * RuName aren't secret (they're in eBay's sign-in link); the Cert ID is masked.
+ */
+export function ebaySettingsSummary(env: Env = process.env) {
+  return {
+    appId: clean(env.EBAY_CLIENT_ID),
+    certId: maskSecret(clean(env.EBAY_CLIENT_SECRET)),
+    ruName: clean(env.EBAY_RU_NAME),
+    environment: readEbaySettings(env).environment,
+  };
 }
 
 export function ebayConfig(): EbayConfig | null {

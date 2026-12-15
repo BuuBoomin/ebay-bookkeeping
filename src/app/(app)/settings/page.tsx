@@ -221,6 +221,14 @@ async function EbaySection({
             Setup steps
           </Link>
         </div>
+        <p className="mt-3 text-[13px] text-muted">
+          If eBay shows &ldquo;Input request parameters are invalid&rdquo;, the App ID or RuName in
+          Vercel doesn&rsquo;t match eBay&rsquo;s.{" "}
+          <Link href="/settings/ebay#using" className="underline">
+            Check what the site is using
+          </Link>
+          .
+        </p>
       </>
     );
   }

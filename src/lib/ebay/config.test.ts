@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decryptToken, encryptToken } from "./crypto";
-import { deletionVerificationToken, readEbaySettings } from "./config";
+import { deletionVerificationToken, ebaySettingsSummary, readEbaySettings } from "./config";
 import { authorizeUrl, exchangeCode, refreshAccessToken } from "./oauth";
 
 const good = {
@@ -34,6 +34,28 @@ describe("readEbaySettings", () => {
     expect(readEbaySettings({ ...good, NEXT_PUBLIC_EBAY_CLIENT_SECRET: "x" }).problems[0]).toMatch(
       /can be seen by anyone/,
     );
+  });
+
+  it("spots the Dev ID and keys that don't look right", () => {
+    const devId = "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d";
+    const asId = readEbaySettings({ ...good, EBAY_CLIENT_ID: devId });
+    expect(asId.config).toBeNull();
+    expect(asId.problems[0]).toMatch(/EBAY_CLIENT_ID is your Dev ID/);
+    expect(readEbaySettings({ ...good, EBAY_CLIENT_SECRET: devId }).problems[0]).toMatch(
+      /EBAY_CLIENT_SECRET is your Dev ID/,
+    );
+    const odd = readEbaySettings({ ...good, EBAY_CLIENT_ID: "something-else" });
+    expect(odd.config).not.toBeNull();
+    expect(odd.problems[0]).toMatch(/doesn't look like an eBay App ID/);
+    expect(readEbaySettings({ ...good, EBAY_RU_NAME: good.EBAY_CLIENT_ID }).config).toBeNull();
+  });
+
+  it("summarises the settings without revealing the Cert ID", () => {
+    const summary = ebaySettingsSummary(good);
+    expect(summary.appId).toBe(good.EBAY_CLIENT_ID);
+    expect(summary.ruName).toBe(good.EBAY_RU_NAME);
+    expect(summary.certId).toBe("PRD-1a…3a4b (36 characters)");
+    expect(summary.certId).not.toContain("7a8b-9c0d");
   });
 
   it("can use the sandbox", () => {

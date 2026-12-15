@@ -5,7 +5,12 @@ import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { CopyField } from "@/components/copy-field";
 import { BackLink, LoadingForm, PageHeader } from "@/components/ui";
-import { deletionVerificationToken, EBAY_PATHS, readEbaySettings } from "@/lib/ebay/config";
+import {
+  deletionVerificationToken,
+  EBAY_PATHS,
+  ebaySettingsSummary,
+  readEbaySettings,
+} from "@/lib/ebay/config";
 import { getContext } from "@/lib/session";
 import { siteOrigin } from "@/lib/site-url";
 
@@ -65,6 +70,7 @@ async function Guide() {
   const ctx = await getContext();
   const origin = await siteOrigin();
   const settings = readEbaySettings();
+  const using = ebaySettingsSummary();
   const { data: conn } = await ctx.supabase
     .from("ebay_connections")
     .select("ebay_username")
@@ -172,6 +178,33 @@ async function Guide() {
             {problem}
           </p>
         ))}
+        {settings.missing.length < 3 ? (
+          <div id="using" className="scroll-mt-20 rounded-xl border border-line bg-surface-2 p-3">
+            <p className="mb-2 font-medium">What the site is using now</p>
+            <dl className="space-y-2 text-[13px]">
+              {(
+                [
+                  ["EBAY_CLIENT_ID (App ID)", using.appId],
+                  ["EBAY_CLIENT_SECRET (Cert ID, partly hidden)", using.certId],
+                  ["EBAY_RU_NAME (RuName)", using.ruName],
+                  ["Keys for", using.environment === "sandbox" ? "eBay Sandbox" : "eBay Production"],
+                ] as const
+              ).map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-muted">{label}</dt>
+                  <dd className="break-all font-mono">{value || "(not set)"}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-3 text-[13px] text-muted">
+              If eBay says &ldquo;Input request parameters are invalid&rdquo; when you connect, these
+              don&rsquo;t match what eBay has. The App ID must be the one in the{" "}
+              <strong>Production</strong> column of Application Keys, and the RuName must be the one
+              on the <strong>User Tokens</strong> page of that same Production keyset (Sandbox has
+              its own, which won&rsquo;t work here). Fix them in Vercel and redeploy.
+            </p>
+          </div>
+        ) : null}
       </Step>
 
       <Step n={5} title="Connect" status={conn ? "done" : settings.config ? "todo" : undefined}>
