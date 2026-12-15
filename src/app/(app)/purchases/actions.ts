@@ -38,9 +38,11 @@ export async function savePurchase(_prev: FormState, formData: FormData): Promis
     }
   } else {
     const requestId = formData.get("request_id");
-    const { error } = await supabase
+    let { error } = await supabase
       .from("purchases")
       .insert({ ...values, client_request_id: isUuid(requestId) ? requestId : null });
+    // PGRST204: the database is from before listing costs, so save it the old way.
+    if (error?.code === "PGRST204") ({ error } = await supabase.from("purchases").insert(values));
     // 23505: this exact form was already saved (a second tap on Save).
     if (error && error.code !== "23505") return { error: friendlyError(error) };
   }
