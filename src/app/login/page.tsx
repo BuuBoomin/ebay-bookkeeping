@@ -1,5 +1,6 @@
 import { ReceiptText } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { APP_NAME } from "@/lib/app";
 import { LoginForm } from "./login-form";
 
@@ -19,6 +20,12 @@ export default function LoginPage() {
         <p className="mt-1 text-sm text-muted">Your sales, purchases and expenses in one place.</p>
       </div>
       <LoginForm />
+      <p className="mt-5 text-center text-[13px] text-muted">
+        Trouble signing in?{" "}
+        <Link href="/setup-check" className="text-accent underline-offset-2 hover:underline">
+          Check the site&rsquo;s setup
+        </Link>
+      </p>
     </main>
   );
 }

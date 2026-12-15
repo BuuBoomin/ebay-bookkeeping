@@ -38,6 +38,12 @@ describe("authErrorMessage", () => {
     );
   });
 
+  it("sends unreadable replies to the setup check", () => {
+    expect(
+      authErrorMessage({ name: "AuthUnknownError", message: "Unexpected end of JSON input" }, "sign-in"),
+    ).toMatch(/Check the site's setup/);
+  });
+
   it("doesn't blame the URL for Supabase's own server errors", () => {
     expect(
       authErrorMessage({ name: "AuthRetryableFetchError", status: 500, message: "Database error saving new user" }, "sign-up"),

@@ -20,6 +20,10 @@ export function authErrorMessage(error: AuthErrorLike, action: "sign-in" | "sign
   if (/sending confirmation email/i.test(error.message)) {
     return "Supabase couldn't send the confirmation email. " + EMAIL_LIMITS;
   }
+  // The reply wasn't JSON at all, so whatever answered isn't Supabase's API.
+  if (error.name === "AuthUnknownError" || /JSON|Unexpected (end|token)/i.test(error.message)) {
+    return "Supabase sent back a reply this site couldn't read. That almost always means the Supabase settings in Vercel are wrong. Tap “Check the site's setup” below to see which one.";
+  }
   // Status 0 means the request never got an answer: usually a wrong project URL.
   // (The library also labels Supabase's own 5xx errors "retryable", so the
   // name alone isn't enough.)

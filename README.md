@@ -81,6 +81,21 @@ It gets its own icon and opens full screen, like an app.
 
 ---
 
+## If you can't sign in
+
+Open **`/setup-check`** on your site (there's also a link under the sign-in box),
+for example `https://ebay-bookkeeping-abc.vercel.app/setup-check`. It checks the
+Supabase settings the site is using, tests the connection, and says what to fix.
+
+The site fixes small slips in the project URL itself: spaces or quote marks,
+`http` instead of `https`, extra bits like `/rest/v1` on the end, or the
+dashboard address pasted instead of the project URL.
+
+After changing a setting in Vercel, redeploy: **Deployments → ⋯ → Redeploy**.
+Vercel only uses new settings after a fresh deploy.
+
+---
+
 ## How the numbers work
 
 - **Sales** = sale price + postage charged − refunds.

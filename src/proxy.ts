@@ -1,17 +1,29 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, supabaseConfigured } from "@/lib/supabase/env";
 
 // Pages anyone can open without signing in.
-const PUBLIC_PATHS = ["/login", "/auth/"];
+const PUBLIC_PATHS = ["/login", "/auth/", "/setup-check"];
 
 // Runs before every page request: refreshes the login session and sends
 // anyone who isn't signed in to the login page.
 export async function proxy(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+
+  // Without usable Supabase settings nothing works, so explain what's wrong.
+  if (!supabaseConfigured) {
+    if (path === "/setup-check") return NextResponse.next();
+    const url = request.nextUrl.clone();
+    url.pathname = "/setup-check";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY,
     {
       cookies: {
         getAll() {
@@ -32,7 +44,6 @@ export async function proxy(request: NextRequest) {
   // the session and must run first.
   const { data } = await supabase.auth.getClaims();
   const signedIn = Boolean(data?.claims?.sub);
-  const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(p));
 
   if (!signedIn && !isPublic) {
