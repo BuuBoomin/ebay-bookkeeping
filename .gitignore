@@ -43,3 +43,6 @@ next-env.d.ts
 
 # picture reader, copied from node_modules before each build
 /public/ocr/
+
+# screenshots from local browser tests
+/shots/
