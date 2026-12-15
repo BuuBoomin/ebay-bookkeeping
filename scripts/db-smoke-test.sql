@@ -147,4 +147,73 @@ begin
   if r.updated <> 0 then raise exception 'B changed A sales'; end if;
   raise notice 'OK: eBay postage labels are kept apart per user';
 end $$;
+
+-- Background sync: only the site's secret key may act for a user.
+select set_config('request.jwt.claims','{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+do $$
+begin
+  begin
+    perform public.ebay_import_sales('[{"ebay_order_id":"X1","ebay_line_item_id":"XL1","sold_on":"2026-12-10","title":"Sneaky","sale_price":1,"shipping_charged":0,"fees":0,"refunded":0}]'::jsonb,
+      '22222222-2222-2222-2222-222222222222');
+    raise exception 'should not get here';
+  exception when others then
+    if sqlerrm <> 'Not allowed' then raise; end if;
+  end;
+  begin
+    perform public.ebay_save_postage('[]'::jsonb, '22222222-2222-2222-2222-222222222222');
+    raise exception 'should not get here';
+  exception when others then
+    if sqlerrm <> 'Not allowed' then raise; end if;
+  end;
+  begin
+    perform public.background_sync_register('https://evil.example');
+    raise exception 'should not get here';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform 1 from private.background_sync;
+    raise exception 'should not get here';
+  exception when insufficient_privilege then null;
+  end;
+  raise notice 'OK: signed-in users cannot act for others or reach background sync settings';
+end $$;
+
+reset role;
+set local role service_role;
+select set_config('request.jwt.claims','{"role":"service_role"}', true);
+do $$
+declare r record;
+begin
+  select * into r from public.ebay_import_sales('[{"ebay_order_id":"BG1","ebay_line_item_id":"BGL1","sold_on":"2026-12-14","title":"Sold overnight","sale_price":25,"shipping_charged":0,"fees":2,"refunded":0}]'::jsonb,
+    '22222222-2222-2222-2222-222222222222');
+  if r.added <> 1 then raise exception 'background import added %', r.added; end if;
+  if (select user_id from public.sales where ebay_line_item_id = 'BGL1') <> '22222222-2222-2222-2222-222222222222' then
+    raise exception 'background sale saved for the wrong user';
+  end if;
+  select * into r from public.ebay_save_postage('[{"label_key":"BGT:DEBIT:2026-12-14T01:00:00Z","transaction_id":"BGT","ebay_order_id":"BG1","amount":8.8,"transacted_at":"2026-12-14T01:00:00Z"}]'::jsonb,
+    '22222222-2222-2222-2222-222222222222');
+  if r.updated <> 1 or (select shipping_cost from public.sales where ebay_line_item_id = 'BGL1') <> 8.80 then
+    raise exception 'background postage: % updated', r.updated;
+  end if;
+  begin
+    perform public.ebay_import_sales('[]'::jsonb);
+    raise exception 'should not get here';
+  exception when others then
+    if sqlerrm <> 'Not signed in' then raise; end if;
+  end;
+
+  select * into r from public.background_sync_register('https://example.test/api/background/ebay-sync');
+  if r.site_url <> 'https://example.test/api/background/ebay-sync' or not r.cron_available or not r.scheduled then
+    raise exception 'register: %', row_to_json(r);
+  end if;
+  if public.background_sync_check('wrong') or public.background_sync_check(null) then
+    raise exception 'a wrong password was accepted';
+  end if;
+  reset role;
+  if not public.background_sync_check((select token from private.background_sync)) then
+    raise exception 'the right password was refused';
+  end if;
+  if (select last_run_at from private.background_sync) is null then raise exception 'run not recorded'; end if;
+  raise notice 'OK: the background sync acts for a user only with the secret key, and checks its password';
+end $$;
 rollback;

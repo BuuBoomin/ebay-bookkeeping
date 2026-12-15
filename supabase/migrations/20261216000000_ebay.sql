@@ -39,17 +39,23 @@ alter table public.sales add column if not exists ebay_item_id text;
 
 -- Adds new eBay order lines as sales and updates ones already imported.
 -- Only eBay's own figures are updated: your title, notes, postage cost and
--- linked stock item are left as you set them.
-create or replace function public.ebay_import_sales(p_sales jsonb)
+-- linked stock item are left as you set them. p_user is for the site's
+-- background sync; signed-in users can only import their own sales.
+drop function if exists public.ebay_import_sales(jsonb);
+create or replace function public.ebay_import_sales(p_sales jsonb, p_user uuid default null)
 returns table (added integer, updated integer)
 language plpgsql security invoker set search_path = '' as $$
 declare
-  v_user uuid := auth.uid();
+  v_user uuid := coalesce(p_user, auth.uid());
   v_added integer := 0;
   v_updated integer := 0;
 begin
   if v_user is null then
     raise exception 'Not signed in';
+  end if;
+  -- Only the site's background sync (with the secret key) may act for someone else.
+  if v_user is distinct from auth.uid() and current_user <> 'service_role' then
+    raise exception 'Not allowed';
   end if;
 
   update public.sales s set
@@ -95,5 +101,5 @@ begin
   return query select v_added, v_updated;
 end $$;
 
-revoke execute on function public.ebay_import_sales(jsonb) from public, anon;
-grant execute on function public.ebay_import_sales(jsonb) to authenticated;
+revoke execute on function public.ebay_import_sales(jsonb, uuid) from public, anon;
+grant execute on function public.ebay_import_sales(jsonb, uuid) to authenticated, service_role;

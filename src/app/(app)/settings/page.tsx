@@ -4,13 +4,16 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { DataErrorNotice } from "@/components/data-error-notice";
+import { describeBackgroundStatus } from "@/components/background-sync-status";
 import { EbaySync } from "@/components/ebay-sync";
 import { LoadingForm, PageHeader } from "@/components/ui";
 import { disconnectEbay } from "@/lib/ebay/actions";
+import { backgroundReport } from "@/lib/ebay/background-status";
 import { hasPostageAccess, readEbaySettings } from "@/lib/ebay/config";
 import { CONNECT_RESULTS, isConnectResult } from "@/lib/ebay/connect-results";
 import { allPeriods } from "@/lib/periods";
 import { getContext, type PageContext } from "@/lib/session";
+import { siteOrigin } from "@/lib/site-url";
 import { signOut } from "./actions";
 import { SettingsForm } from "./settings-form";
 
@@ -144,6 +147,12 @@ const TONES = {
   bad: "border-negative/40 text-negative",
 } as const;
 
+const BACKGROUND_TONES = {
+  good: "mb-4 rounded-xl border border-accent/40 bg-accent-soft px-3 py-2 text-sm text-accent-strong",
+  todo: "mb-4 text-[13px] text-muted",
+  bad: "mb-4 rounded-xl border border-negative/40 px-3 py-2 text-sm text-negative",
+} as const;
+
 async function EbaySection({
   ctx,
   result,
@@ -233,6 +242,9 @@ async function EbaySection({
     );
   }
 
+  const report = await backgroundReport(await siteOrigin());
+  const background = describeBackgroundStatus(report.status, report.now);
+
   return (
     <>
       {noticeBox}
@@ -279,9 +291,14 @@ async function EbaySection({
         {hasPostageAccess(conn.scopes)
           ? "New sales, refunds, eBay’s fees and the postage labels you buy on eBay"
           : "New sales, refunds and eBay’s fees"}{" "}
-        come in whenever you open Overview or Sales. Your own changes to a sale (title, stock item,
+        come in whenever you open Overview or Sales
+        {report.status.state === "on" ? ", and in the background" : ""}. Your own changes to a sale
+        (title, stock item,
         notes) are kept, and so is postage paid you change, unless eBay&rsquo;s label charges for
         it change.
+      </p>
+      <p id="background" className={BACKGROUND_TONES[background.tone]}>
+        {background.text}
       </p>
       <div className="flex flex-wrap gap-2">
         {conn.needs_reconnect ? (

@@ -116,6 +116,24 @@ eBay asks for signed requests to payment records for sellers registered in the
 UK or EU. The site tries without first; if eBay asks, it makes a signing key with
 eBay's Key Management API (stored encrypted) and signs from then on.
 
+#### Background sync (optional, about 5 minutes)
+
+Without it, new sales come in when you open the site. With it, your Supabase
+database asks the site to check eBay every 10 minutes, even when it's closed.
+
+1. In Supabase, open **Project Settings → API Keys** and copy the **secret key**
+   (it starts `sb_secret_`; add one if there isn't one).
+2. In Vercel, add it as `SUPABASE_SECRET_KEY` (never `NEXT_PUBLIC_`), then
+   redeploy. Keep it private: it can read and change everything in the database.
+3. Run the setup script again (`/setup-check/script`). It turns on Supabase's
+   Cron and pg_net and schedules the check. If Supabase won't let the script turn
+   Cron on, turn it on under **Integrations → Cron**, then run the script again.
+4. Open Settings once, so the site can tell the database its address. Settings
+   then shows when the last background check ran.
+
+The site's **Connect eBay** guide (Settings → Set up the eBay connection) has
+the same steps, and shows what's missing.
+
 ---
 
 ## If you can't sign in
@@ -210,6 +228,14 @@ src/components/        Shared UI: navigation, form fields, receipt uploader
   (`sales.postage_from_ebay` remembers the last one).
 - eBay tokens (and the signing key, if eBay asks for one) are encrypted
   (AES-256-GCM, key derived from the Cert ID) before they're stored.
+- Background sync: `pg_cron` runs `private.ebay_background_sync()` every 10
+  minutes, which uses `pg_net` to POST to `/api/background/ebay-sync` with a
+  random password kept in `private.background_sync` (a schema the API can't
+  reach). The site checks it with `background_sync_check`, replies straight
+  away and checks eBay for each connection in `after()`, acting for that user
+  with the secret key: `ebay_import_sales` and `ebay_save_postage` take a
+  `p_user` only the `service_role` may use. Sales are dated in the time zone
+  the site last saw you use (`ebay_connections.time_zone`).
 
 ---
 
@@ -217,6 +243,6 @@ src/components/        Shared UI: navigation, form fields, receipt uploader
 
 1. ~~Connect eBay~~ (done).
 2. ~~Postage labels bought on eBay~~ (done). **Payouts**, from the same Finances API.
-3. **Background sync** every few minutes, even with the site closed.
+3. ~~Background sync~~ (done: every 10 minutes, even with the site closed).
 4. **CSV import** of older sales from eBay Seller Hub reports.
 5. **Notifications** when something sells.

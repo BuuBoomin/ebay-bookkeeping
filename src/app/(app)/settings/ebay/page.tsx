@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Suspense } from "react";
+import { describeBackgroundStatus } from "@/components/background-sync-status";
 import { CopyField } from "@/components/copy-field";
 import { BackLink, LoadingForm, PageHeader } from "@/components/ui";
 import {
@@ -11,6 +12,8 @@ import {
   ebaySettingsSummary,
   readEbaySettings,
 } from "@/lib/ebay/config";
+import { backgroundReport } from "@/lib/ebay/background-status";
+import { BACKGROUND_EVERY_MINUTES } from "@/lib/ebay/background-url";
 import { getContext } from "@/lib/session";
 import { siteOrigin } from "@/lib/site-url";
 
@@ -37,11 +40,13 @@ function Step({
   n,
   title,
   status,
+  id,
   children,
 }: {
   n: number;
   title: string;
   status?: Status;
+  id?: string;
   children: ReactNode;
 }) {
   const icon =
@@ -53,7 +58,7 @@ function Step({
       <CircleDashed size={18} className="text-muted" aria-label="To do" />
     ) : null;
   return (
-    <section className="card mb-4 p-4 sm:p-5">
+    <section id={id} className="card mb-4 scroll-mt-20 p-4 sm:p-5">
       <h2 className="mb-2 flex items-center gap-2 font-semibold">
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[13px] text-accent-strong">
           {n}
@@ -227,6 +232,55 @@ async function Guide() {
           <p>Once step 4 is done and the site has redeployed, a Connect eBay button appears here.</p>
         )}
       </Step>
+
+      <BackgroundStep origin={origin} />
     </>
+  );
+}
+
+async function BackgroundStep({ origin }: { origin: string }) {
+  const { status, now } = await backgroundReport(origin);
+  const { tone, text } = describeBackgroundStatus(status, now);
+  const stepStatus: Status =
+    status.state === "on" || status.state === "waiting" ? "done" : status.state === "no-key" ? "todo" : "problem";
+  return (
+    <Step n={6} title="Background sync (optional)" status={stepStatus} id="background">
+      <p>
+        Without this, new sales come in when you open the site. With it, your Supabase database asks
+        the site to check eBay every {BACKGROUND_EVERY_MINUTES} minutes, even when it&rsquo;s closed.
+      </p>
+      <ol className="list-decimal space-y-2 pl-5">
+        <li>
+          In Supabase, open <strong>Project Settings → API Keys</strong>. Under{" "}
+          <strong>Secret keys</strong>, copy the secret key (it starts{" "}
+          <code className="text-[13px]">sb_secret_</code>). If there isn&rsquo;t one, add a new
+          secret key first.
+        </li>
+        <li>
+          In Vercel, add it as <code className="text-[13px] font-semibold">SUPABASE_SECRET_KEY</code>{" "}
+          under Settings → Environment Variables, then redeploy.
+        </li>
+        <li>
+          Run the setup script in Supabase&rsquo;s SQL Editor again (
+          <Link href="/setup-check/script" className="underline">
+            get the setup script
+          </Link>
+          ). It turns on Supabase&rsquo;s Cron and sets the check to run every{" "}
+          {BACKGROUND_EVERY_MINUTES} minutes. It&rsquo;s safe to run again and keeps your data.
+        </li>
+        <li>Open this page or Settings once, so the site can tell the database its address.</li>
+      </ol>
+      <p className="text-muted">
+        Keep the secret key private, like the Cert ID: it can read and change everything in your
+        database. Paste it only into Vercel, and don&rsquo;t start the name with NEXT_PUBLIC_.
+      </p>
+      <p
+        className={
+          tone === "good" ? "font-medium text-accent" : tone === "bad" ? "text-negative" : "text-muted"
+        }
+      >
+        {text}
+      </p>
+    </Step>
   );
 }

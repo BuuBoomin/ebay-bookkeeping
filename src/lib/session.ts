@@ -60,7 +60,8 @@ export const getContext = cache(async () => {
   ]);
 
   const tzCookie = cookieStore.get(TIMEZONE_COOKIE)?.value ?? "";
-  const timeZone = tzCookie && isValidTimeZone(tzCookie) ? tzCookie : "UTC";
+  const timeZoneKnown = Boolean(tzCookie && isValidTimeZone(tzCookie));
+  const timeZone = timeZoneKnown ? tzCookie : "UTC";
   const currency = settings && isCurrency(settings.currency) ? settings.currency : "USD";
 
   return {
@@ -71,6 +72,8 @@ export const getContext = cache(async () => {
     currency,
     taxYearStartMonth: settings?.tax_year_start_month ?? 1,
     timeZone,
+    /** Whether the time zone came from the browser rather than a guess. */
+    timeZoneKnown,
     today: todayIn(timeZone),
     fmt: makeFormatters(currency),
   };

@@ -45,6 +45,10 @@ export type SyncContext = {
   userId: string;
   timeZone: string;
   taxYearStartMonth: number;
+  /** Your browser told the site its time zone, so save it for background checks. */
+  rememberTimeZone?: boolean;
+  /** Run by the background check with the secret key, acting for userId. */
+  background?: boolean;
 };
 
 export type SyncOptions = {
@@ -107,6 +111,14 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
     .maybeSingle();
   if (error) return { status: "error", message: explainDataError(error).title };
   if (!conn) return { status: "not-connected" };
+  // Background checks date sales in your time zone. (Skipped quietly if the
+  // database doesn't have the column yet.)
+  if (ctx.rememberTimeZone && "time_zone" in conn && conn.time_zone !== ctx.timeZone) {
+    await supabase.from("ebay_connections").update({ time_zone: ctx.timeZone }).eq("user_id", userId);
+  }
+  // Only the background check names the user; the site's own calls work on
+  // a database set up before it existed.
+  const asUser = ctx.background ? { p_user: userId } : {};
   if (conn.needs_reconnect) {
     return { status: "reconnect", message: conn.last_error ?? "eBay needs you to sign in again." };
   }
@@ -162,7 +174,7 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
           currency ??= result.currency;
         }
         if (rows.length) {
-          const { data, error } = await supabase.rpc("ebay_import_sales", { p_sales: rows });
+          const { data, error } = await supabase.rpc("ebay_import_sales", { p_sales: rows, ...asUser });
           if (error) throw new Error(explainDataError(error).title);
           added += data?.[0]?.added ?? 0;
           updated += data?.[0]?.updated ?? 0;
@@ -220,7 +232,7 @@ export async function syncEbay(ctx: SyncContext, options: SyncOptions = {}): Pro
         more = true;
       } else {
         try {
-          const postage = await syncPostage({ conn, config, ctx, now, from, fetchImpl, withToken, save, outOfTime });
+          const postage = await syncPostage({ conn, config, ctx, now, from, fetchImpl, withToken, save, outOfTime, asUser });
           updated += postage.updated;
           more = postage.more;
         } catch (err) {
@@ -295,7 +307,9 @@ async function syncPostage({
   withToken,
   save,
   outOfTime,
+  asUser,
 }: {
+  asUser: { p_user?: string };
   conn: Connection;
   config: EbayConfig;
   ctx: SyncContext;
@@ -352,7 +366,7 @@ async function syncPostage({
       .map(transactionToLabel)
       .filter((row): row is LabelRow => row !== null);
     // Saved even when empty, so sales that just came in pick up labels saved earlier.
-    const { data, error } = await ctx.supabase.rpc("ebay_save_postage", { p_labels: labels });
+    const { data, error } = await ctx.supabase.rpc("ebay_save_postage", { p_labels: labels, ...asUser });
     if (error) throw new Error(explainDataError(error).title);
     updated += data?.[0]?.updated ?? 0;
 

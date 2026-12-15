@@ -51,6 +51,7 @@ export type Database = {
           signing_private_key: string | null;
           sync_started_at: string | null;
           synced_through: string | null;
+          time_zone: string | null;
           user_id: string;
         };
         ComputedFields: never;
@@ -81,6 +82,7 @@ export type Database = {
           signing_private_key?: string | null;
           sync_started_at?: string | null;
           synced_through?: string | null;
+          time_zone?: string | null;
           user_id?: string;
         };
         Update: {
@@ -110,6 +112,7 @@ export type Database = {
           signing_private_key?: string | null;
           sync_started_at?: string | null;
           synced_through?: string | null;
+          time_zone?: string | null;
           user_id?: string;
         };
         Relationships: [];
@@ -363,15 +366,26 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      background_sync_check: { Args: { p_token: string }; Returns: boolean };
+      background_sync_register: {
+        Args: { p_url: string };
+        Returns: {
+          cron_available: boolean;
+          last_called_at: string;
+          last_run_at: string;
+          scheduled: boolean;
+          site_url: string;
+        }[];
+      };
       ebay_import_sales: {
-        Args: { p_sales: Json };
+        Args: { p_sales: Json; p_user?: string };
         Returns: {
           added: number;
           updated: number;
         }[];
       };
       ebay_save_postage: {
-        Args: { p_labels?: Json };
+        Args: { p_labels?: Json; p_user?: string };
         Returns: {
           saved: number;
           updated: number;

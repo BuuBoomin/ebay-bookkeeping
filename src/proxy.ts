@@ -5,8 +5,9 @@ import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, supabaseConfigured } from "@/li
 // Pages eBay needs to reach, which work even before Supabase is set up.
 const ALWAYS_OPEN = ["/setup-check", "/privacy", "/api/marketplace-account-deletion"];
 
-// Pages anyone can open without signing in.
-const PUBLIC_PATHS = ["/login", "/auth/", ...ALWAYS_OPEN];
+// Pages anyone can open without signing in. The background check has its
+// own password.
+const PUBLIC_PATHS = ["/login", "/auth/", "/api/background/", ...ALWAYS_OPEN];
 
 // Runs before every page request: refreshes the login session and sends
 // anyone who isn't signed in to the login page.

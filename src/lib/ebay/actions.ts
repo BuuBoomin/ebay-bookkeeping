@@ -14,6 +14,7 @@ export async function syncEbayNow(force: boolean): Promise<SyncOutcome> {
       userId: ctx.userId,
       timeZone: ctx.timeZone,
       taxYearStartMonth: ctx.taxYearStartMonth,
+      rememberTimeZone: ctx.timeZoneKnown,
     },
     {
       force: Boolean(force),

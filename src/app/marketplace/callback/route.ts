@@ -7,7 +7,8 @@ import { EBAY_SCOPES, ebayConfig } from "@/lib/ebay/config";
 import { type ConnectResult, resultForAuthError } from "@/lib/ebay/connect-results";
 import { encryptToken } from "@/lib/ebay/crypto";
 import { EbayAuthError, exchangeCode } from "@/lib/ebay/oauth";
-import { getSession } from "@/lib/session";
+import { isValidTimeZone } from "@/lib/periods";
+import { getSession, TIMEZONE_COOKIE } from "@/lib/session";
 import { originFromHeaders } from "@/lib/site-url";
 
 const STATE_COOKIE = "ebay_connect_state";
@@ -104,6 +105,12 @@ export async function GET(request: NextRequest) {
   if (error) {
     console.error("Saving the eBay connection failed", error.code, error.message);
     return done(explainDataError(error).kind === "missing" ? "database" : "error");
+  }
+  // For background checks, which date sales in your time zone. Best effort:
+  // the site also saves it whenever it checks eBay.
+  const timeZone = request.cookies.get(TIMEZONE_COOKIE)?.value ?? "";
+  if (isValidTimeZone(timeZone)) {
+    await supabase.from("ebay_connections").update({ time_zone: timeZone }).eq("user_id", userId);
   }
 
   revalidatePath("/", "layout");

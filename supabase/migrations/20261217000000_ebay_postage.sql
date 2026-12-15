@@ -49,17 +49,26 @@ create policy "Own postage labels" on public.ebay_postage_labels for all to auth
 -- Saves postage labels from eBay, then sets "Postage paid" on each imported
 -- sale whose order has labels. An order's labels are split across its lines
 -- by what each line sold for. A sale is only changed when eBay's figure is
--- new or has changed, so your own edits stay.
-create or replace function public.ebay_save_postage(p_labels jsonb default '[]'::jsonb)
+-- new or has changed, so your own edits stay. p_user is for the site's
+-- background sync, as with ebay_import_sales.
+drop function if exists public.ebay_save_postage(jsonb);
+create or replace function public.ebay_save_postage(
+  p_labels jsonb default '[]'::jsonb,
+  p_user uuid default null
+)
 returns table (saved integer, updated integer)
 language plpgsql security invoker set search_path = '' as $$
 declare
-  v_user uuid := auth.uid();
+  v_user uuid := coalesce(p_user, auth.uid());
   v_saved integer := 0;
   v_updated integer := 0;
 begin
   if v_user is null then
     raise exception 'Not signed in';
+  end if;
+  -- Only the site's background sync (with the secret key) may act for someone else.
+  if v_user is distinct from auth.uid() and current_user <> 'service_role' then
+    raise exception 'Not allowed';
   end if;
 
   insert into public.ebay_postage_labels as l (
@@ -128,5 +137,5 @@ begin
   return query select v_saved, v_updated;
 end $$;
 
-revoke execute on function public.ebay_save_postage(jsonb) from public, anon;
-grant execute on function public.ebay_save_postage(jsonb) to authenticated;
+revoke execute on function public.ebay_save_postage(jsonb, uuid) from public, anon;
+grant execute on function public.ebay_save_postage(jsonb, uuid) to authenticated, service_role;
