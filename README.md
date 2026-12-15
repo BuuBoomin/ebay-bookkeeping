@@ -64,9 +64,13 @@ This makes the "confirm your email" link take you back to your site.
 
 ### 4. Create your account, then lock the door
 
-1. Open your site, tap **Create account**, and enter your email and a password.
-   If Supabase sends a confirmation email, open the link in it.
-2. Back in Supabase, open **Authentication → Sign In / Providers** and turn off
+1. In Supabase, open **Authentication → Sign In / Providers → Email** and turn off
+   **Confirm email**. Supabase's built-in email only sends a couple of emails an
+   hour, and only to people on your Supabase team, so the confirmation email
+   often never arrives and sign-up fails.
+2. Open your site, tap **Create account**, and enter your email and a password.
+   You'll go straight in.
+3. Back in Supabase, open **Authentication → Sign In / Providers** and turn off
    **Allow new users to sign up**. Now nobody else can make an account on your site.
    (Even if they could, each account only ever sees its own data.)
 

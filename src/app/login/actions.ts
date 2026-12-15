@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { authErrorMessage } from "@/lib/auth-errors";
 import type { FormState } from "@/lib/form";
 import { createClient } from "@/lib/supabase/server";
 
@@ -23,12 +24,8 @@ export async function signIn(_prev: LoginState, formData: FormData): Promise<Log
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
-    return {
-      error:
-        error.code === "email_not_confirmed"
-          ? "Confirm your email first: open the link we sent you."
-          : "That email and password don't match.",
-    };
+    console.error("Sign-in failed:", error.name, error.code, error.status, error.message);
+    return { error: authErrorMessage(error, "sign-in") };
   }
   redirect("/");
 }
@@ -45,14 +42,8 @@ export async function signUp(_prev: LoginState, formData: FormData): Promise<Log
     options: { emailRedirectTo: `${origin}/auth/callback` },
   });
   if (error) {
-    return {
-      error:
-        error.code === "signup_disabled"
-          ? "New accounts are turned off for this site."
-          : error.code === "weak_password"
-            ? "Pick a stronger password."
-            : "Couldn't create the account. If you already have one, sign in instead.",
-    };
+    console.error("Sign-up failed:", error.name, error.code, error.status, error.message);
+    return { error: authErrorMessage(error, "sign-up") };
   }
   if (data.session) redirect("/");
   return { message: "Check your email and open the link to finish creating your account." };
