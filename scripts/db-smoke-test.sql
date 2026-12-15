@@ -287,4 +287,183 @@ begin
   if (select last_run_at from private.background_sync) is null then raise exception 'run not recorded'; end if;
   raise notice 'OK: the background sync acts for a user only with the secret key, and checks its password';
 end $$;
+-- Listing costs: what you paid follows the eBay item number into its sales.
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+do $$
+declare
+  v_id uuid; v_id2 uuid; v_p2 uuid; v_purchases integer; v_total numeric;
+  r record;
+begin
+  perform public.ebay_save_listings('[
+    {"item_id":"1001","title":"Widget","price":40,"currency":"AUD","quantity_available":5,"started_at":"2026-11-01T00:00:00Z"},
+    {"item_id":"1002","title":"Lamp","price":120,"currency":"AUD","quantity_available":1},
+    {"item_id":"1003","title":"Vase","price":60,"currency":"AUD","quantity_available":1},
+    {"item_id":"1005","title":"Clock","price":80,"currency":"AUD","quantity_available":1,"started_at":"2026-10-01T00:00:00Z"}
+  ]'::jsonb, now());
+  select count(*), sum(total_cost) into v_purchases, v_total from public.purchases;
+
+  -- A new purchase from a listing: 5 for $100. A double tap adds nothing.
+  v_id := public.ebay_save_listing_cost('{"item_id":"1001","request_id":"00000000-0000-0000-0000-0000000000a1","quantity":5,"cost":100,
+    "new_purchase":{"purchased_on":"2026-10-20","source":"Market","total_cost":100}}'::jsonb);
+  v_id2 := public.ebay_save_listing_cost('{"item_id":"1001","request_id":"00000000-0000-0000-0000-0000000000a1","quantity":5,"cost":100,
+    "new_purchase":{"purchased_on":"2026-10-20","source":"Market","total_cost":100}}'::jsonb);
+  if v_id <> v_id2 or (select count(*) from public.purchases) <> v_purchases + 1 then
+    raise exception 'double tap made a second purchase';
+  end if;
+  if (select description from public.purchases where ebay_item_id = '1001') <> 'Widget' then
+    raise exception 'purchase not described from the listing title';
+  end if;
+
+  -- Two units sell together, then one more: $40 and $20, $40 left.
+  perform public.ebay_import_sales('[
+    {"ebay_order_id":"W1","ebay_line_item_id":"WL1","ebay_item_id":"1001","sold_on":"2026-12-02","title":"Widget","sale_price":80,"shipping_charged":0,"fees":10,"refunded":0,"quantity":2},
+    {"ebay_order_id":"W2","ebay_line_item_id":"WL2","ebay_item_id":"1001","sold_on":"2026-12-03","title":"Widget","sale_price":40,"shipping_charged":0,"fees":5,"refunded":0,"quantity":1},
+    {"ebay_order_id":"W3","ebay_line_item_id":"WL3","ebay_item_id":"1001","sold_on":"2026-12-04","title":"Widget","sale_price":40,"shipping_charged":0,"fees":5,"refunded":40,"quantity":1}
+  ]'::jsonb);
+  if (select string_agg(ebay_line_item_id || '=' || cost_of_goods || ':' || cost_source, ',' order by ebay_line_item_id)
+      from public.sales where ebay_item_id = '1001') <> 'WL1=40.00:listing,WL2=20.00:listing,WL3=0.00:listing' then
+    raise exception 'unit costs: %', (select string_agg(ebay_line_item_id || '=' || cost_of_goods, ',') from public.sales where ebay_item_id = '1001');
+  end if;
+  select * into r from public.ebay_listing_cost_status where ebay_item_id = '1001';
+  if r.units_sold <> 3 or r.units_left <> 2 or r.cents_left <> 4000 then raise exception 'status: %', row_to_json(r); end if;
+
+  -- Syncing again changes nothing and adds nothing.
+  select * into r from public.ebay_import_sales('[
+    {"ebay_order_id":"W1","ebay_line_item_id":"WL1","ebay_item_id":"1001","sold_on":"2026-12-02","title":"Widget","sale_price":80,"shipping_charged":0,"fees":10,"refunded":0,"quantity":2}
+  ]'::jsonb);
+  if r.added <> 0 or r.updated <> 0 or (select count(*) from public.sales where ebay_item_id = '1001') <> 3 then
+    raise exception 'repeat import changed things: %', row_to_json(r);
+  end if;
+
+  -- A cost you typed on a sale is kept, unless you ask for it to be replaced.
+  update public.sales set cost_of_goods = 33, cost_source = 'manual' where ebay_line_item_id = 'WL2';
+  perform public.ebay_save_listing_cost('{"item_id":"1001","quantity":5,"cost":100,
+    "new_purchase":{"purchased_on":"2026-10-20","source":"Market","total_cost":100}}'::jsonb);
+  if (select cost_of_goods from public.sales where ebay_line_item_id = 'WL2') <> 33 then raise exception 'manual cost replaced'; end if;
+  perform public.ebay_save_listing_cost('{"item_id":"1001","quantity":5,"cost":100,"replace_manual":true,
+    "new_purchase":{"purchased_on":"2026-10-20","source":"Market","total_cost":100}}'::jsonb);
+  if (select cost_of_goods from public.sales where ebay_line_item_id = 'WL2') <> 20 then raise exception 'manual cost not replaced on request'; end if;
+
+  -- Editing the cost changes this listing's own purchase, not a new one.
+  perform public.ebay_save_listing_cost('{"item_id":"1001","quantity":5,"cost":120,
+    "new_purchase":{"purchased_on":"2026-10-21","source":"Market","total_cost":120}}'::jsonb);
+  if (select count(*) from public.purchases) <> v_purchases + 1
+     or (select total_cost from public.purchases where ebay_item_id = '1001') <> 120
+     or (select cost_of_goods from public.sales where ebay_line_item_id = 'WL1') <> 48 then
+    raise exception 'edit: purchases %, sale %', (select count(*) from public.purchases), (select cost_of_goods from public.sales where ebay_line_item_id = 'WL1');
+  end if;
+
+  -- One purchase of $90 shared between listings, never over-assigned.
+  insert into public.purchases (purchased_on, source, description, total_cost) values ('2026-11-05', 'Auction', 'Box of homewares', 90)
+    returning id into v_p2;
+  perform public.ebay_save_listing_cost(jsonb_build_object('item_id','1002','quantity',1,'cost',50,'purchase_id',v_p2));
+  begin
+    perform public.ebay_save_listing_cost(jsonb_build_object('item_id','1003','quantity',1,'cost',50,'purchase_id',v_p2));
+    raise exception 'should not get here';
+  exception when raise_exception then
+    if sqlerrm not like 'Only 40.00 of that purchase is left to assign%' then raise; end if;
+  end;
+  perform public.ebay_save_listing_cost(jsonb_build_object('item_id','1003','quantity',1,'cost',40,'purchase_id',v_p2));
+  begin
+    update public.purchases set total_cost = 80 where id = v_p2;
+    raise exception 'should not get here';
+  exception when raise_exception then null;
+  end;
+  begin
+    delete from public.purchases where id = v_p2;
+    raise exception 'should not get here';
+  exception when foreign_key_violation then null;
+  end;
+
+  -- The lamp's listing ends before its sale comes in: the cost still follows.
+  perform public.ebay_save_listings('[
+    {"item_id":"1001","title":"Widget","price":40,"currency":"AUD","quantity_available":2},
+    {"item_id":"1003","title":"Vase","price":60,"currency":"AUD","quantity_available":1},
+    {"item_id":"1005","title":"Clock","price":80,"currency":"AUD","quantity_available":1}
+  ]'::jsonb, now());
+  perform public.ebay_import_sales('[
+    {"ebay_order_id":"L1","ebay_line_item_id":"LL1","ebay_item_id":"1002","sold_on":"2026-12-06","title":"Lamp","sale_price":120,"shipping_charged":0,"fees":15,"refunded":0,"quantity":1}
+  ]'::jsonb);
+  update public.sales set shipping_cost = 10 where ebay_line_item_id = 'LL1';
+  if (select sale_price - fees - shipping_cost - cost_of_goods from public.sales where ebay_line_item_id = 'LL1') <> 45 then
+    raise exception 'lamp profit wrong';
+  end if;
+  -- Each purchase is counted once in the books, however it's linked.
+  if (select purchases_total from public.period_summary(null, null)) <> v_total + 120 + 90 then
+    raise exception 'purchases counted wrongly: %', (select purchases_total from public.period_summary(null, null));
+  end if;
+
+  -- Removing a cost is refused once something sold; allowed before.
+  begin
+    perform public.ebay_remove_listing_cost('1002');
+    raise exception 'should not get here';
+  exception when raise_exception then
+    if sqlerrm not like 'Some of this has sold%' then raise; end if;
+  end;
+  perform public.ebay_remove_listing_cost('1003');
+  if exists (select 1 from public.ebay_listing_costs where ebay_item_id = '1003') or not exists (select 1 from public.purchases where id = v_p2) then
+    raise exception 'remove went wrong';
+  end if;
+
+  -- Relisted: the clock's cost moves to its new listing, with no second purchase.
+  perform public.ebay_save_listing_cost('{"item_id":"1005","quantity":1,"cost":30,
+    "new_purchase":{"purchased_on":"2026-09-30","source":"Op shop","total_cost":30}}'::jsonb);
+  select count(*) into v_purchases from public.purchases;
+  perform public.ebay_save_listings('[
+    {"item_id":"1001","title":"Widget","price":40,"currency":"AUD","quantity_available":2},
+    {"item_id":"1006","title":"Clock (relisted)","price":75,"currency":"AUD","quantity_available":1}
+  ]'::jsonb, now());
+  perform public.ebay_move_listing_cost('1005', '1006');
+  if (select count(*) from public.purchases) <> v_purchases
+     or (select listed_at from public.ebay_listing_costs where ebay_item_id = '1006') <> '2026-10-01T00:00:00Z'
+     or exists (select 1 from public.ebay_listing_costs where ebay_item_id = '1005') then
+    raise exception 'relist move went wrong';
+  end if;
+  -- Part-sold listing: the sold units stay, the rest move.
+  perform public.ebay_save_listings('[
+    {"item_id":"1006","title":"Clock (relisted)","price":75,"currency":"AUD","quantity_available":1},
+    {"item_id":"1007","title":"Widget (relisted)","price":38,"currency":"AUD","quantity_available":2}
+  ]'::jsonb, now());
+  perform public.ebay_move_listing_cost('1001', '1007');
+  if (select string_agg(ebay_item_id || ':' || quantity || '=' || cost, ',' order by ebay_item_id)
+      from public.ebay_listing_costs where ebay_item_id in ('1001','1007')) <> '1001:3=72.00,1007:2=48.00'
+     or (select cost_of_goods from public.sales where ebay_line_item_id = 'WL1') <> 48 then
+    raise exception 'part move: %', (select string_agg(ebay_item_id || ':' || quantity || '=' || cost, ',') from public.ebay_listing_costs);
+  end if;
+  raise notice 'OK: listing costs follow sales by unit, never double count, survive ended listings and relisting';
+end $$;
+
+-- The background sync gives costs too; B can't see or use A's costs.
+reset role;
+set local role service_role;
+do $$ begin
+  perform public.ebay_import_sales('[
+    {"ebay_order_id":"C1","ebay_line_item_id":"CL1","ebay_item_id":"1006","sold_on":"2026-12-07","title":"Clock","sale_price":75,"shipping_charged":0,"fees":9,"refunded":0,"quantity":1}
+  ]'::jsonb, '11111111-1111-1111-1111-111111111111');
+  if (select cost_of_goods from public.sales where ebay_line_item_id = 'CL1') <> 30 then raise exception 'background import got no cost'; end if;
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
+do $$ begin
+  if (select count(*) from public.ebay_listing_costs) <> 0 or (select count(*) from public.ebay_listing_cost_status) <> 0 then
+    raise exception 'B sees A costs';
+  end if;
+  begin
+    perform public.ebay_save_listing_cost('{"item_id":"1006","quantity":1,"cost":1,"new_purchase":{"total_cost":1}}'::jsonb);
+    raise exception 'should not get here';
+  exception when raise_exception then
+    if sqlerrm <> 'Unknown eBay listing' then raise; end if;
+  end;
+  begin
+    perform public.ebay_apply_listing_costs(null, '11111111-1111-1111-1111-111111111111');
+    raise exception 'should not get here';
+  exception when raise_exception then
+    if sqlerrm <> 'Not allowed' then raise; end if;
+  end;
+  raise notice 'OK: listing costs work in the background sync and are kept apart per user';
+end $$;
+reset role;
 rollback;

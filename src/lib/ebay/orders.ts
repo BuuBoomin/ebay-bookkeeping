@@ -57,6 +57,8 @@ export type ImportRow = {
   refunded: number;
   /** A cancelled order is only recorded if it was imported before it was cancelled. */
   skip_if_new: boolean;
+  /** How many units the line was for, so each sale takes the right share of the item's cost. */
+  quantity: number;
 };
 
 export type OrderResult = {
@@ -173,6 +175,7 @@ export function orderToSales(order: EbayOrder, timeZone: string): OrderResult {
       fees: fees ? fromCents(fees[i]) : null,
       refunded: fromCents(refunded[i]),
       skip_if_new: cancelled,
+      quantity,
     };
   });
   return { rows, currency, skipped: null };

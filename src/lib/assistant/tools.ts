@@ -67,7 +67,7 @@ export async function findMyExactSales(
   const word = wanted.split(" ").sort((a, b) => b.length - a.length)[0] ?? "";
   const { data, error } = await ctx.supabase
     .from("sales")
-    .select("id, title, sold_on, sale_price, shipping_charged, refunded, ebay_line_item_id, ebay_sandbox")
+    .select("id, title, sold_on, sale_price, shipping_charged, refunded, ebay_line_item_id")
     .ilike("title", `%${escapeLike(word)}%`)
     .order("sold_on", { ascending: false })
     .limit(ROW_CAP);
@@ -86,8 +86,7 @@ export async function findMyExactSales(
     }
     const total = saleIncomeCents({ ...s, fees: 0, shipping_cost: 0, cost_of_goods: 0 });
     const key = s.ebay_line_item_id ?? `${s.sold_on}|${total}`;
-    if (s.ebay_sandbox) excluded.push({ title: s.title, href, reason: "A test sale" });
-    else if (s.refunded > 0) excluded.push({ title: s.title, href, reason: "Refunded or cancelled" });
+    if (s.refunded > 0) excluded.push({ title: s.title, href, reason: "Refunded or cancelled" });
     else if (total <= 0) excluded.push({ title: s.title, href, reason: "No sold amount" });
     else if (seen.has(key)) excluded.push({ title: s.title, href, reason: "Looks like a duplicate: same date and amount" });
     else if (notTheItem(s.title) && !notTheItem(q.name)) excluded.push({ title: s.title, href, reason: notTheItem(s.title)!.reason });

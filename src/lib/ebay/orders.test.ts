@@ -57,6 +57,7 @@ describe("orderToSales", () => {
         fees: 7.42,
         refunded: 0,
         skip_if_new: false,
+        quantity: 1,
       },
     ]);
   });

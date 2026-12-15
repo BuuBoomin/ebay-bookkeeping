@@ -1,4 +1,10 @@
-export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
 
 export type Database = {
   graphql_public: {
@@ -10,7 +16,12 @@ export type Database = {
     };
     Functions: {
       graphql: {
-        Args: { extensions?: Json; operationName?: string; query?: string; variables?: Json };
+        Args: {
+          extensions?: Json;
+          operationName?: string;
+          query?: string;
+          variables?: Json;
+        };
         Returns: Json;
       };
     };
@@ -128,6 +139,98 @@ export type Database = {
           user_id?: string;
         };
         Relationships: [];
+      };
+      ebay_listing_costs: {
+        Row: {
+          cost: number;
+          created_at: string;
+          ebay_item_id: string;
+          ebay_user_id: string | null;
+          environment: string;
+          est_ads: number | null;
+          est_buyer_postage: number | null;
+          est_fees: number | null;
+          est_packaging: number | null;
+          est_postage: number | null;
+          id: string;
+          item_id: string | null;
+          listed_at: string | null;
+          purchase_id: string;
+          quantity: number;
+          request_id: string | null;
+          title: string;
+          updated_at: string;
+          user_id: string;
+          variation_key: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cost: number;
+          created_at?: string;
+          ebay_item_id: string;
+          ebay_user_id?: string | null;
+          environment?: string;
+          est_ads?: number | null;
+          est_buyer_postage?: number | null;
+          est_fees?: number | null;
+          est_packaging?: number | null;
+          est_postage?: number | null;
+          id?: string;
+          item_id?: string | null;
+          listed_at?: string | null;
+          purchase_id: string;
+          quantity?: number;
+          request_id?: string | null;
+          title?: string;
+          updated_at?: string;
+          user_id?: string;
+          variation_key?: string;
+        };
+        Update: {
+          cost?: number;
+          created_at?: string;
+          ebay_item_id?: string;
+          ebay_user_id?: string | null;
+          environment?: string;
+          est_ads?: number | null;
+          est_buyer_postage?: number | null;
+          est_fees?: number | null;
+          est_packaging?: number | null;
+          est_postage?: number | null;
+          id?: string;
+          item_id?: string | null;
+          listed_at?: string | null;
+          purchase_id?: string;
+          quantity?: number;
+          request_id?: string | null;
+          title?: string;
+          updated_at?: string;
+          user_id?: string;
+          variation_key?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ebay_listing_costs_item_id_fkey";
+            columns: ["item_id"];
+            isOneToOne: false;
+            referencedRelation: "items";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ebay_listing_costs_purchase_id_fkey";
+            columns: ["purchase_id"];
+            isOneToOne: false;
+            referencedRelation: "purchase_assignments";
+            referencedColumns: ["purchase_id"];
+          },
+          {
+            foreignKeyName: "ebay_listing_costs_purchase_id_fkey";
+            columns: ["purchase_id"];
+            isOneToOne: false;
+            referencedRelation: "purchases";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       ebay_listings: {
         Row: {
@@ -300,6 +403,13 @@ export type Database = {
             foreignKeyName: "items_purchase_id_fkey";
             columns: ["purchase_id"];
             isOneToOne: false;
+            referencedRelation: "purchase_assignments";
+            referencedColumns: ["purchase_id"];
+          },
+          {
+            foreignKeyName: "items_purchase_id_fkey";
+            columns: ["purchase_id"];
+            isOneToOne: false;
             referencedRelation: "purchases";
             referencedColumns: ["id"];
           },
@@ -307,8 +417,10 @@ export type Database = {
       };
       purchases: {
         Row: {
+          client_request_id: string | null;
           created_at: string;
           description: string;
+          ebay_item_id: string | null;
           id: string;
           notes: string;
           purchased_on: string;
@@ -319,8 +431,10 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          client_request_id?: string | null;
           created_at?: string;
           description?: string;
+          ebay_item_id?: string | null;
           id?: string;
           notes?: string;
           purchased_on?: string;
@@ -330,8 +444,10 @@ export type Database = {
           user_id?: string;
         };
         Update: {
+          client_request_id?: string | null;
           created_at?: string;
           description?: string;
+          ebay_item_id?: string | null;
           id?: string;
           notes?: string;
           purchased_on?: string;
@@ -346,16 +462,18 @@ export type Database = {
         Row: {
           channel: string;
           cost_of_goods: number;
+          cost_source: string | null;
           created_at: string;
           ebay_item_id: string | null;
           ebay_line_item_id: string | null;
           ebay_order_id: string | null;
-          ebay_sandbox: boolean;
           fees: number;
           id: string;
           item_id: string | null;
+          listing_cost_id: string | null;
           notes: string;
           postage_from_ebay: number | null;
+          quantity: number | null;
           refunded: number;
           sale_price: number;
           shipping_charged: number;
@@ -368,16 +486,18 @@ export type Database = {
         Insert: {
           channel?: string;
           cost_of_goods?: number;
+          cost_source?: string | null;
           created_at?: string;
           ebay_item_id?: string | null;
           ebay_line_item_id?: string | null;
           ebay_order_id?: string | null;
-          ebay_sandbox?: boolean;
           fees?: number;
           id?: string;
           item_id?: string | null;
+          listing_cost_id?: string | null;
           notes?: string;
           postage_from_ebay?: number | null;
+          quantity?: number | null;
           refunded?: number;
           sale_price?: number;
           shipping_charged?: number;
@@ -389,16 +509,18 @@ export type Database = {
         Update: {
           channel?: string;
           cost_of_goods?: number;
+          cost_source?: string | null;
           created_at?: string;
           ebay_item_id?: string | null;
           ebay_line_item_id?: string | null;
           ebay_order_id?: string | null;
-          ebay_sandbox?: boolean;
           fees?: number;
           id?: string;
           item_id?: string | null;
+          listing_cost_id?: string | null;
           notes?: string;
           postage_from_ebay?: number | null;
+          quantity?: number | null;
           refunded?: number;
           sale_price?: number;
           shipping_charged?: number;
@@ -413,6 +535,20 @@ export type Database = {
             columns: ["item_id"];
             isOneToOne: false;
             referencedRelation: "items";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_listing_cost_id_fkey";
+            columns: ["listing_cost_id"];
+            isOneToOne: false;
+            referencedRelation: "ebay_listing_cost_status";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_listing_cost_id_fkey";
+            columns: ["listing_cost_id"];
+            isOneToOne: false;
+            referencedRelation: "ebay_listing_costs";
             referencedColumns: ["id"];
           },
         ];
@@ -441,7 +577,79 @@ export type Database = {
       };
     };
     Views: {
-      [_ in never]: never;
+      ebay_listing_cost_status: {
+        Row: {
+          cents_left: number | null;
+          cost: number;
+          created_at: string;
+          ebay_item_id: string;
+          environment: string;
+          est_ads: number | null;
+          est_buyer_postage: number | null;
+          est_fees: number | null;
+          est_packaging: number | null;
+          est_postage: number | null;
+          id: string;
+          listed_at: string | null;
+          purchase_description: string;
+          purchase_from_item: string | null;
+          purchase_id: string;
+          purchase_source: string;
+          purchase_total: number;
+          purchased_on: string;
+          quantity: number;
+          title: string;
+          units_left: number | null;
+          units_sold: number | null;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Relationships: [
+          {
+            foreignKeyName: "ebay_listing_costs_purchase_id_fkey";
+            columns: ["purchase_id"];
+            isOneToOne: false;
+            referencedRelation: "purchase_assignments";
+            referencedColumns: ["purchase_id"];
+          },
+          {
+            foreignKeyName: "ebay_listing_costs_purchase_id_fkey";
+            columns: ["purchase_id"];
+            isOneToOne: false;
+            referencedRelation: "purchases";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      purchase_assignments: {
+        Row: {
+          listing_count: number | null;
+          purchase_id: string;
+          to_items: number | null;
+          to_listings: number | null;
+          total_cost: number;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          listing_count?: never;
+          purchase_id?: string | null;
+          to_items?: never;
+          to_listings?: never;
+          total_cost?: number | null;
+          user_id?: string | null;
+        };
+        Update: {
+          listing_count?: never;
+          purchase_id?: string | null;
+          to_items?: never;
+          to_listings?: never;
+          total_cost?: number | null;
+          user_id?: string | null;
+        };
+        Relationships: [];
+      };
     };
     Functions: {
       background_sync_check: { Args: { p_token: string }; Returns: boolean };
@@ -455,6 +663,10 @@ export type Database = {
           site_url: string;
         }[];
       };
+      ebay_apply_listing_costs: {
+        Args: { p_item_ids?: string[]; p_user?: string };
+        Returns: number;
+      };
       ebay_import_sales: {
         Args: { p_sales: Json; p_user?: string };
         Returns: {
@@ -462,8 +674,22 @@ export type Database = {
           updated: number;
         }[];
       };
+      ebay_move_listing_cost: {
+        Args: { p_from_item: string; p_to_item: string };
+        Returns: string;
+      };
+      ebay_remove_listing_cost: {
+        Args: { p_item_id: string };
+        Returns: undefined;
+      };
+      ebay_save_listing_cost: { Args: { p: Json }; Returns: string };
       ebay_save_listings: {
-        Args: { p_listings: Json; p_next_page?: number; p_pass_started: string; p_user?: string };
+        Args: {
+          p_listings: Json;
+          p_next_page?: number;
+          p_pass_started: string;
+          p_user?: string;
+        };
         Returns: {
           changed: number;
           removed: number;
@@ -475,6 +701,15 @@ export type Database = {
           saved: number;
           updated: number;
         }[];
+      };
+      listing_units_cost: {
+        Args: {
+          p_cents: number;
+          p_from: number;
+          p_quantity: number;
+          p_to: number;
+        };
+        Returns: number;
       };
       monthly_summary: {
         Args: { p_end?: string; p_start?: string };
@@ -502,6 +737,15 @@ export type Database = {
           stock_count: number;
         }[];
       };
+      sale_units: {
+        Args: {
+          p_postage: number;
+          p_price: number;
+          p_quantity: number;
+          p_refunded: number;
+        };
+        Returns: number;
+      };
     };
     Enums: {
       [_ in never]: never;
@@ -514,7 +758,10 @@ export type Database = {
 
 type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">;
 
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">];
+type DefaultSchema = DatabaseWithoutInternals[Extract<
+  keyof Database,
+  "public"
+>];
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
@@ -526,15 +773,19 @@ export type Tables<
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
     : never = never,
-> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
       DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R;
     }
     ? R
     : never
-  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
-    ? (DefaultSchema["Tables"] & DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
         Row: infer R;
       }
       ? R
@@ -550,7 +801,9 @@ export type TablesInsert<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never = never,
-> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Insert: infer I;
     }
@@ -573,7 +826,9 @@ export type TablesUpdate<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never = never,
-> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Update: infer U;
     }
@@ -596,7 +851,9 @@ export type Enums<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
     : never = never,
-> = DefaultSchemaEnumNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
     ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
@@ -611,7 +868,9 @@ export type CompositeTypes<
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
     : never = never,
-> = PublicCompositeTypeNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
     ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
