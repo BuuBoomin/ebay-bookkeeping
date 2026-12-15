@@ -16,23 +16,52 @@ export function unitsCost(cents: number, quantity: number, from: number, to: num
   return (hi - lo) * base + Math.max(0, Math.min(hi, spare) - lo);
 }
 
-/** eBay Australia's standard rate (no shop subscription), including GST: 13.4% of the total plus $0.30 an order. */
-export const STANDARD_FEES = { rateBps: 1340, fixedCents: 30 } as const;
+/**
+ * eBay's standard selling fee (no shop subscription, most categories) on the
+ * site your eBay account is registered on: a share of everything the buyer
+ * pays, plus a fee per order. Checked against eBay's fee pages, Dec 2026.
+ */
+export type StandardFees = {
+  site: string;
+  rateBps: number;
+  fixedCents: number;
+  /** Orders at or under this total pay smallOrderFixedCents instead. */
+  smallOrderMaxCents?: number;
+  smallOrderFixedCents?: number;
+};
+
+const US_FEES: StandardFees = { site: "eBay US", rateBps: 1360, fixedCents: 40, smallOrderMaxCents: 1000, smallOrderFixedCents: 30 };
+const SITE_FEES: Record<string, StandardFees> = {
+  EBAY_US: US_FEES,
+  EBAY_MOTORS_US: US_FEES,
+  // Including GST.
+  EBAY_AU: { site: "eBay Australia", rateBps: 1340, fixedCents: 30 },
+};
+
+/** The standard fee for an eBay site; eBay US's when the site isn't known. */
+export function standardFees(marketplaceId: string | null | undefined): StandardFees {
+  return SITE_FEES[marketplaceId ?? ""] ?? US_FEES;
+}
 
 export type Defaults = {
   /** Fee as basis points of the total the buyer pays, plus a fixed amount per sale. */
   rateBps: number;
   fixedCents: number;
+  smallOrderMaxCents?: number;
+  smallOrderFixedCents?: number;
   /** Typical postage you pay per sale, or null when there's nothing to go on. */
   postageCents: number | null;
   /** Typical postage the buyer pays per sale. */
   buyerPostageCents: number;
   /** Where the figures came from, shown on the page. */
-  basis: { kind: "your-sales"; sales: number } | { kind: "standard" };
+  basis: { kind: "your-sales"; sales: number } | { kind: "standard"; site: string };
 };
 
 /** Typical fees and postage from your recent eBay sales, or eBay's standard rate with too few. */
-export function defaultsFrom(recent: { income: number; fees: number; postage: number; postageCharged: number; withPostage: number; count: number }): Defaults {
+export function defaultsFrom(
+  recent: { income: number; fees: number; postage: number; postageCharged: number; withPostage: number; count: number },
+  marketplaceId?: string | null,
+): Defaults {
   if (recent.count >= 3 && recent.income > 0) {
     return {
       rateBps: Math.round((recent.fees * 10_000) / recent.income),
@@ -42,7 +71,14 @@ export function defaultsFrom(recent: { income: number; fees: number; postage: nu
       basis: { kind: "your-sales", sales: recent.count },
     };
   }
-  return { ...STANDARD_FEES, postageCents: null, buyerPostageCents: 0, basis: { kind: "standard" } };
+  const { site, ...fees } = standardFees(marketplaceId);
+  return { ...fees, postageCents: null, buyerPostageCents: 0, basis: { kind: "standard", site } };
+}
+
+/** What eBay would charge on a sale where the buyer pays revenue in all. */
+export function estimatedFee(revenue: number, d: Defaults): number {
+  const small = d.smallOrderMaxCents !== undefined && revenue <= d.smallOrderMaxCents;
+  return Math.round((revenue * d.rateBps) / 10_000) + (small ? (d.smallOrderFixedCents ?? d.fixedCents) : d.fixedCents);
 }
 
 export type CostStatus = {
@@ -86,8 +122,7 @@ export function estimateListing(
   const buyerPostage = dollarsToCents(cost?.est_buyer_postage ?? null) ?? d.buyerPostageCents;
   const postage = dollarsToCents(cost?.est_postage ?? null) ?? d.postageCents;
   const revenue = (priceCents ?? 0) + buyerPostage;
-  const fees =
-    dollarsToCents(cost?.est_fees ?? null) ?? Math.round((revenue * d.rateBps) / 10_000) + d.fixedCents;
+  const fees = dollarsToCents(cost?.est_fees ?? null) ?? estimatedFee(revenue, d);
   const sellingCosts =
     fees + (postage ?? 0) + (dollarsToCents(cost?.est_packaging ?? null) ?? 0) + (dollarsToCents(cost?.est_ads ?? null) ?? 0);
 

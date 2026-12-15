@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { daysBetween, defaultsFrom, estimateListing, STANDARD_FEES, unitsCost, type CostStatus, type Defaults } from "./listing-costs";
+import { daysBetween, defaultsFrom, estimatedFee, estimateListing, standardFees, unitsCost, type CostStatus, type Defaults } from "./listing-costs";
 
-const noExtras: Defaults = { rateBps: 0, fixedCents: 0, postageCents: 0, buyerPostageCents: 0, basis: { kind: "standard" } };
+const noExtras: Defaults = { rateBps: 0, fixedCents: 0, postageCents: 0, buyerPostageCents: 0, basis: { kind: "standard", site: "eBay US" } };
 
 function cost(over: Partial<CostStatus> = {}): CostStatus {
   return {
@@ -76,15 +76,26 @@ describe("estimateListing", () => {
     expect(e.profit).toBe(1500);
   });
 
-  it("uses eBay's standard Australian rate when there aren't enough sales to go on", () => {
-    const d = defaultsFrom({ income: 0, fees: 0, postage: 0, postageCharged: 0, withPostage: 0, count: 0 });
-    expect(d.rateBps).toBe(STANDARD_FEES.rateBps);
-    expect(d.postageCents).toBeNull();
+  it("uses eBay US's standard fee when there aren't enough sales to go on", () => {
+    const d = defaultsFrom({ income: 0, fees: 0, postage: 0, postageCharged: 0, withPostage: 0, count: 0 }, "EBAY_US");
+    expect(d).toMatchObject({ rateBps: 1360, fixedCents: 40, postageCents: null, basis: { kind: "standard", site: "eBay US" } });
     const e = estimateListing(10000, 1, cost({ cents: 4000 }), d);
-    // 13.4% of $100 + $0.30 = $13.70; postage unknown, so left out and flagged
-    expect(e.sellingCosts).toBe(1370);
+    // 13.6% of $100 + $0.40 = $14.00; postage unknown, so left out and flagged
+    expect(e.sellingCosts).toBe(1400);
     expect(e.postageIncluded).toBe(false);
-    expect(e.profit).toBe(10000 - 1370 - 4000);
+    expect(e.profit).toBe(10000 - 1400 - 4000);
+  });
+
+  it("charges the smaller per-order fee on US orders of $10 or less", () => {
+    const d = defaultsFrom({ income: 0, fees: 0, postage: 0, postageCharged: 0, withPostage: 0, count: 0 }, "EBAY_US");
+    expect(estimatedFee(1000, d)).toBe(136 + 30);
+    expect(estimatedFee(1001, d)).toBe(136 + 40);
+  });
+
+  it("follows the eBay site, and assumes eBay US when it isn't known", () => {
+    expect(standardFees("EBAY_AU")).toMatchObject({ rateBps: 1340, fixedCents: 30 });
+    expect(standardFees(null)).toMatchObject({ site: "eBay US", rateBps: 1360 });
+    expect(standardFees("EBAY_MOTORS_US").site).toBe("eBay US");
   });
 
   it("learns fees and postage from your own sales", () => {
@@ -97,7 +108,7 @@ describe("estimateListing", () => {
       5000,
       1,
       cost({ cents: 1000, est_fees: 7, est_postage: 9, est_buyer_postage: 10, est_packaging: 1, est_ads: 2 }),
-      { ...STANDARD_FEES, postageCents: 500, buyerPostageCents: 300, basis: { kind: "standard" } },
+      { rateBps: 1360, fixedCents: 40, postageCents: 500, buyerPostageCents: 300, basis: { kind: "standard", site: "eBay US" } },
     );
     expect(e.revenue).toBe(6000);
     expect(e.sellingCosts).toBe(700 + 900 + 100 + 200);

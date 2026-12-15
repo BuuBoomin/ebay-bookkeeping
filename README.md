@@ -178,8 +178,9 @@ receipt uploads.
   moves its cost onto that listing's sales for **Profit on items sold**.
 - **Estimated profit** on Listings = asking price + postage the buyer pays −
   eBay fees − postage − purchase cost − packaging − ads. Fees and postage come
-  from your last 90 days of eBay sales (with at least 3), or else eBay
-  Australia's standard 13.4% plus $0.30 an order. You can change them for
+  from your last 90 days of eBay sales (with at least 3), or else the
+  standard fee on your eBay site: on eBay US, 13.6% of what the buyer pays
+  plus $0.40 an order ($0.30 on orders of $10 or less). You can change them for
   each listing. ROI = estimated profit ÷ purchase cost × 100.
 
 Talk to an accountant about which figure your tax return needs. The CSV exports

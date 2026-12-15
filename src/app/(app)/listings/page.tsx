@@ -102,7 +102,7 @@ async function Listings({ searchParams }: Pick<PageProps<"/listings">, "searchPa
   const { data: conn, error: connError } = await ctx.supabase
     .from("ebay_connections")
     .select(
-      "last_synced_at, synced_through, needs_reconnect, last_error, scopes, listings_synced_at, listings_error",
+      "last_synced_at, synced_through, needs_reconnect, last_error, scopes, listings_synced_at, listings_error, marketplace_id",
     )
     .maybeSingle();
   if (connError) return <DataErrorNotice error={connError} />;
@@ -166,7 +166,7 @@ async function Listings({ searchParams }: Pick<PageProps<"/listings">, "searchPa
   // An older database without listing costs still shows listings.
   const costsMissing = costsRes.error ? explainDataError(costsRes.error) : null;
   const costs = new Map((costsRes.data ?? []).map((c) => [c.ebay_item_id!, c]));
-  const defaults = defaultsFromSales(recentRes.data ?? []);
+  const defaults = defaultsFromSales(recentRes.data ?? [], conn.marketplace_id);
   const now = Date.parse(`${ctx.today}T12:00:00Z`);
 
   const rows = listings.map((l) => {
@@ -414,6 +414,7 @@ function earliest(a: string | null, b: string | null): string | null {
 /** Typical fees and postage from the last 90 days of eBay sales (refunded ones left out). */
 function defaultsFromSales(
   sales: { sale_price: number; shipping_charged: number; fees: number; shipping_cost: number; refunded: number }[],
+  marketplaceId: string | null,
 ): Defaults {
   const kept = sales.filter((s) => !(s.refunded > 0));
   const withPostage = kept.filter((s) => s.shipping_cost > 0);
@@ -424,7 +425,7 @@ function defaultsFromSales(
     postage: withPostage.reduce((n, s) => n + toCents(s.shipping_cost), 0),
     withPostage: withPostage.length,
     postageCharged: kept.reduce((n, s) => n + toCents(s.shipping_charged), 0),
-  });
+  }, marketplaceId);
 }
 
 function defaultsNote(d: Defaults, ctx: PageContext): string {
@@ -434,7 +435,11 @@ function defaultsNote(d: Defaults, ctx: PageContext): string {
       d.postageCents !== null ? `, ${ctx.fmt.money(d.postageCents)} postage paid` : ""
     } and ${ctx.fmt.money(d.buyerPostageCents)} postage charged per sale.`;
   }
-  return `Estimates use eBay Australia's standard fee of ${rate} plus ${ctx.fmt.money(d.fixedCents)} a sale (no shop subscription). Postage isn't counted until you add it.`;
+  const small =
+    d.smallOrderMaxCents !== undefined && d.smallOrderFixedCents !== undefined
+      ? ` (${ctx.fmt.money(d.smallOrderFixedCents)} on orders of ${ctx.fmt.money(d.smallOrderMaxCents)} or less)`
+      : "";
+  return `Estimates use ${d.basis.site}'s standard fee of ${rate} of what the buyer pays plus ${ctx.fmt.money(d.fixedCents)} an order${small}, for most categories with no shop subscription. Postage isn't counted until you add it.`;
 }
 
 function matchesFilter(r: ListingRowData, key: FilterKey): boolean {
