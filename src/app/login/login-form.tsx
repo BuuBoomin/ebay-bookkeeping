@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { FormError, SubmitButton, TextField } from "@/components/form-fields";
+import { clearAssistantStorage } from "@/lib/assistant/deal-store";
 import { signIn, signUp, type LoginState } from "./actions";
 
 export function LoginForm() {
@@ -9,6 +10,9 @@ export function LoginForm() {
   const [inState, inAction] = useActionState<LoginState, FormData>(signIn, null);
   const [upState, upAction] = useActionState<LoginState, FormData>(signUp, null);
   const state = mode === "in" ? inState : upState;
+
+  // Signing out lands here: forget any deal or questions from the last session.
+  useEffect(() => clearAssistantStorage(), []);
 
   return (
     <div className="card p-5 sm:p-6">

@@ -1,4 +1,4 @@
-import { Boxes, Plus } from "lucide-react";
+import { Boxes, MessageCircle, Plus, ScanSearch } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import {
@@ -13,6 +13,7 @@ import { channelLabel } from "@/lib/constants";
 import { guessSettings } from "@/lib/guess-settings";
 import { toCents } from "@/lib/money";
 import { allPeriods, resolvePeriod } from "@/lib/periods";
+import { features } from "@/lib/features";
 import { getContext } from "@/lib/session";
 import { EbayStatus } from "@/components/ebay-status";
 import { SettingsForm } from "./settings/settings-form";
@@ -141,6 +142,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
         <p className="num text-sm text-muted">{money(s.stockCost)} cost</p>
       </Link>
 
+      <AssistantActions />
+
       <div className="mb-6 grid grid-cols-3 gap-2">
         <QuickAdd href="/sales/new" label="Sale" />
         <QuickAdd href="/purchases/new" label="Purchase" />
@@ -224,6 +227,27 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
         )}
       </section>
     </>
+  );
+}
+
+function AssistantActions() {
+  const on = features();
+  if (!on.analyze && !on.assistant) return null;
+  return (
+    <div className={`mb-3 grid gap-2 ${on.analyze && on.assistant ? "grid-cols-2" : "grid-cols-1"}`}>
+      {on.analyze ? (
+        <Link href="/analyze" className="btn btn-primary h-12 px-2 text-sm">
+          <ScanSearch size={18} aria-hidden />
+          Analyze a listing
+        </Link>
+      ) : null}
+      {on.assistant ? (
+        <Link href="/ask" className="btn btn-secondary h-12 px-2 text-sm">
+          <MessageCircle size={18} className="text-accent" aria-hidden />
+          Ask Resale Ledger
+        </Link>
+      ) : null}
+    </div>
   );
 }
 
