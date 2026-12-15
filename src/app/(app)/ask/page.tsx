@@ -19,5 +19,5 @@ export default function AskPage() {
 async function Ask() {
   const ctx = await getContext();
   if (!features().assistant) notFound();
-  return <AskClient currency={ctx.currency} />;
+  return <AskClient currency={ctx.currency} analyze={features().analyze} />;
 }
